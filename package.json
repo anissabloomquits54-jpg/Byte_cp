@@ -1,0 +1,16 @@
+{
+  "name": "byte-cp",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc",
+    "test:provider": "node --experimental-strip-types src/test-provider.ts"
+  },
+  "engines": {
+    "node": ">=22.6.0"
+  },
+  "dependencies": {
+    "undici": "^8.1.0"
+  }
+}
