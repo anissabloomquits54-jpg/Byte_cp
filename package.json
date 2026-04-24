@@ -5,12 +5,22 @@
   "type": "module",
   "scripts": {
     "build": "tsc",
+    "cli": "node --experimental-strip-types src/cli.ts",
+    "tui": "node --experimental-strip-types src/tui-entry.ts",
     "test:provider": "node --experimental-strip-types src/test-provider.ts"
   },
   "engines": {
     "node": ">=22.6.0"
   },
   "dependencies": {
+    "ink": "^7.0.1",
+    "ink-select-input": "^6.2.0",
+    "ink-spinner": "^5.0.0",
+    "ink-text-input": "^6.0.0",
+    "react": "^19.2.5",
     "undici": "^8.1.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.2.14"
   }
 }

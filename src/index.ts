@@ -80,12 +80,22 @@ export {
   // 核心
   Agent,
   runAgentLoop,
+  runChildrenParallel,
   AgentManager,
   // 路由
   ModelRouter,
   inferTaskType,
   inferDifficulty,
   assessDifficulty,
+  // 信号系统
+  SignalBus,
+  createSignal,
+  // 权限守卫
+  PermissionGuard,
+  // 运行时
+  AgentRuntime,
+  // Plan Mode
+  PlanMode,
   // 工具注册
   registerTool,
   getTool,
@@ -111,6 +121,9 @@ export type {
   AgentHierarchyNode,
   AgentLoopOptions,
   AgentLoopResult,
+  CompressedMemory,
+  AutoTrigger,
+  AutonomousConfig,
   // 路由类型
   TaskType,
   DifficultyLevel,
@@ -137,6 +150,25 @@ export type {
   DepthRules,
   ManagerEvent,
   ManagerStats,
+  PlanSnapshot,
+  PlanDiff,
+  PlanDiffEntry,
+  PlanDiffModification,
+  // 信号类型
+  SignalType,
+  SignalPriority,
+  SignalRouting,
+  AgentSignal,
+  SignalListener,
+  SignalBusEvent,
+  SignalBusStats,
+  // 权限类型
+  RiskLevel,
+  PermissionRequest,
+  PermissionDecision,
+  // 运行时类型
+  RuntimeEvent,
+  RuntimeStatus,
   // 工具类型
   Tool,
   ToolResult,
@@ -149,13 +181,18 @@ export type {
 // ============================================================
 
 import { Agent } from './os/agent.ts'
-import type { AgentConfig, AgentEvent } from './os/agent.ts'
-import { runAgentLoop } from './os/agent-loop.ts'
+import type { AgentConfig, AgentEvent, CompressedMemory } from './os/agent.ts'
+import { runAgentLoop, runChildrenParallel } from './os/agent-loop.ts'
 import type { AgentLoopOptions, AgentLoopResult } from './os/agent-loop.ts'
 import { ModelRouter, assessDifficulty as _assessDifficulty, inferTaskType as _inferTaskType } from './os/model-router.ts'
 import type { RoutingRule } from './os/model-router.ts'
-import { AgentManager } from './os/agent-manager.ts'
-import type { PermissionPolicy } from './os/agent-manager.ts'
+import { AgentManager, PlanMode } from './os/agent-manager.ts'
+import type { PermissionPolicy, PlanDiff, PlanSnapshot } from './os/agent-manager.ts'
+import { SignalBus } from './os/signal-bus.ts'
+import { PermissionGuard } from './os/permission-guard.ts'
+import type { PermissionRequest, PermissionDecision } from './os/permission-guard.ts'
+import { AgentRuntime } from './os/agent-runtime.ts'
+import type { RuntimeStatus } from './os/agent-runtime.ts'
 import {
   registerProvider as _registerProvider,
   createCopilot as _createCopilot,
@@ -175,24 +212,40 @@ export interface ByteOSConfig {
   permissionPolicy?: PermissionPolicy
   /** 全局事件监听 */
   onEvent?: (event: AgentEvent) => void
+  /** 权限确认请求回调（前端注册） */
+  onPermissionRequest?: (request: PermissionRequest) => void
+  /** 自动放行风险等级 */
+  autoApproveLevel?: 'low' | 'medium' | 'high'
 }
 
 /**
  * ByteOS — 一站式项目托管门面
  *
- * 整合 Provider 注册、Agent 创建、路由、计费、权限为统一 API。
- * 前端只需持有一个 ByteOS 实例即可操控整个后端。
+ * 整合 Provider、Agent、路由、计费、权限、信号、Plan Mode 为统一 API。
  */
 export class ByteOS {
   readonly router: ModelRouter
   readonly manager: AgentManager
   readonly monitor: UsageMonitor
+  readonly signalBus: SignalBus
+  readonly permissionGuard: PermissionGuard
+  readonly runtime: AgentRuntime
+  readonly planMode: PlanMode
   private globalEventHandler?: (event: AgentEvent) => void
 
   constructor(config?: ByteOSConfig) {
     this.router = new ModelRouter()
     this.manager = new AgentManager()
     this.monitor = new UsageMonitor()
+    this.signalBus = new SignalBus()
+    this.permissionGuard = new PermissionGuard({
+      autoApproveLevel: config?.autoApproveLevel ?? 'low',
+    })
+    this.runtime = new AgentRuntime({
+      signalBus: this.signalBus,
+      permissionGuard: this.permissionGuard,
+    })
+    this.planMode = new PlanMode()
 
     if (config?.routingRules) {
       for (const rule of config.routingRules) this.router.addRule(rule)
@@ -202,6 +255,9 @@ export class ByteOS {
     }
     if (config?.onEvent) {
       this.globalEventHandler = config.onEvent
+    }
+    if (config?.onPermissionRequest) {
+      this.permissionGuard.setRequestHandler(config.onPermissionRequest)
     }
   }
 
@@ -213,8 +269,6 @@ export class ByteOS {
    */
   registerProvider(name: string, config: ProviderConfig): ModelProvider {
     const provider = _registerProvider(name, config)
-    // 自动挂载到路由表
-    this.router.registerProvider(name, provider)
     // 自动挂载计费追踪（OpenAI-compatible 有 latency tracker）
     if ('latency' in provider) {
       const tracker = new _TBT(name)
@@ -229,25 +283,24 @@ export class ByteOS {
    */
   registerCopilot(token: string, options?: { model?: string }): ModelProvider {
     const copilot = _createCopilot(token, options)
-    this.router.registerProvider('copilot', copilot)
     this.monitor.attachSubscriptionProvider(copilot.usage)
     return copilot
   }
 
-  /** 获取已注册的 provider */
+  /** 获取已注册的 provider（未注册则返回 undefined） */
   getProvider(name: string): ModelProvider | undefined {
-    return _getProvider(name)
+    try { return _getProvider(name) } catch { return undefined }
   }
 
   /** 列出所有已注册 provider */
-  listProviders(): string[] {
+  listProviders(): { chat: string[]; image: string[] } {
     return _listProviders()
   }
 
   // ---- Agent 管理 ----
 
   /**
-   * 创建 agent 并注册到 manager
+   * 创建 agent 并注册到 manager + runtime
    * 自动附带内置工具（可通过 config.tools 覆盖）
    */
   createAgent(config: AgentConfig & { builtinTools?: boolean }): Agent {
@@ -257,7 +310,8 @@ export class ByteOS {
     }
 
     const agent = new Agent({ ...config, tools })
-    this.manager.register(agent)
+    this.manager.register(agent.id, agent.role, agent.getDepth())
+    this.runtime.registerAgent(agent)
 
     // 自动路由：如未指定 provider/model，通过 router 分配
     if (!agent.provider || !agent.model) {
@@ -286,22 +340,96 @@ export class ByteOS {
   // ---- 执行 ----
 
   /**
-   * 运行 agent 循环
-   * 自动评估难度并路由（如有需要）
+   * 运行 agent 循环（带权限守卫）
+   * 完成后 agent 回到 idle
    */
   async run(
     agent: Agent,
     message: string,
     options?: Partial<AgentLoopOptions>,
   ): Promise<AgentLoopResult> {
-    // 动态评估难度（用于日志 / 指标）
     const assessment = _assessDifficulty(message)
     agent.log(`难度评估: ${assessment.level} (${assessment.score}/100) — ${assessment.rationale}`)
 
-    return runAgentLoop(agent, {
-      userMessage: message,
-      ...options,
-    })
+    return this.runtime.runManual(agent, message, options?.context)
+  }
+
+  /**
+   * 并行运行多个子 agent
+   */
+  async runParallel(
+    parent: Agent,
+    tasks: { name: string; systemPrompt: string; message: string; watchTags?: string[] }[],
+  ): Promise<AgentLoopResult[]> {
+    return this.runtime.runParallelChildren(
+      parent,
+      tasks.map((t) => ({
+        config: { name: t.name, systemPrompt: t.systemPrompt, watchTags: t.watchTags },
+        message: t.message,
+      })),
+    )
+  }
+
+  /**
+   * 启动 agent 自主模式
+   */
+  startAutonomous(agent: Agent, initialMessage?: string): void {
+    this.runtime.startAutonomous(agent, initialMessage)
+  }
+
+  /** 停止自主模式 */
+  stopAutonomous(agentId: string): void {
+    this.runtime.stopAutonomous(agentId)
+  }
+
+  /** 唤醒 idle agent */
+  async wakeAgent(targetId: string, source: string, payload?: unknown): Promise<boolean> {
+    return this.runtime.wakeAgent(targetId, source, payload)
+  }
+
+  /** 回收子 agent（压缩记忆后封存） */
+  recycleAgent(parentId: string, childId: string): CompressedMemory | null {
+    return this.runtime.recycleAgent(parentId, childId)
+  }
+
+  // ---- Plan Mode ----
+
+  /** 创建计划快照 */
+  createPlanSnapshot(): PlanSnapshot {
+    return this.planMode.createSnapshot(this.manager.getGoalTree())
+  }
+
+  /** 获取计划差分 */
+  getPlanDiff(snapshotId: string): PlanDiff | null {
+    return this.planMode.computeDiff(snapshotId)
+  }
+
+  /** 应用计划差分到原树 — 需要实现为直接修改 manager 的目标树 */
+  applyPlanDiff(snapshotId: string): PlanDiff | null {
+    const diff = this.planMode.computeDiff(snapshotId)
+    if (!diff) return null
+
+    // 移除节点
+    for (const nodeId of diff.removed) {
+      // 从 manager 的目标树中移除
+      const agentId = nodeId.replace('goal-', '')
+      this.manager.unregister(agentId)
+    }
+
+    // 修改节点
+    for (const mod of diff.modified) {
+      const agentId = mod.nodeId.replace('goal-', '')
+      if (mod.field === 'goal') {
+        const goal = this.manager.getGoal(agentId)
+        if (goal) goal.goal = mod.newValue as string
+      }
+      if (mod.field === 'status') {
+        this.manager.updateGoalStatus(agentId, mod.newValue as import('./os/agent-manager.ts').GoalStatus)
+      }
+    }
+
+    this.planMode.discardSnapshot(snapshotId)
+    return diff
   }
 
   // ---- 报告 ----
@@ -319,5 +447,10 @@ export class ByteOS {
   /** 获取 agent manager 统计 */
   getManagerStats() {
     return this.manager.getStats()
+  }
+
+  /** 获取运行时状态 */
+  getRuntimeStatus(): RuntimeStatus {
+    return this.runtime.getStatus()
   }
 }

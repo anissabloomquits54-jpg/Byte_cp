@@ -1159,3 +1159,251 @@ export type ManagerEvent =
   | { type: 'human_decision_submitted'; reportId: string; decision: string; agentId: string }
   | { type: 'sibling_suspended'; siblingId: string; triggerAgentId: string; severity: string; reason: string }
   | { type: 'sibling_resumed'; siblingId: string }
+  | { type: 'plan_snapshot_created'; snapshotId: string }
+  | { type: 'plan_diff_applied'; snapshotId: string; diff: PlanDiff }
+
+// ============================================================
+//  Plan Mode — 计划快照与差分编辑
+// ============================================================
+
+/**
+ * Plan Mode 工作流：
+ * 1. snapshotPlan() — 复制当前目标树为可编辑副本
+ * 2. 在副本上进行编辑（addDraftGoal / editDraftGoal / removeDraftGoal）
+ * 3. computePlanDiff() — 计算副本与原树的差分
+ * 4. applyPlanDiff() — 将差分应用到原树
+ * 5. discardSnapshot() — 放弃编辑
+ */
+
+/** 计划快照 */
+export interface PlanSnapshot {
+  /** 快照 ID */
+  id: string
+  /** 原始目标树的深拷贝 */
+  originalTree: GoalNode[]
+  /** 可编辑的草稿树 */
+  draftTree: GoalNode[]
+  /** 创建时间 */
+  createdAt: number
+}
+
+/** 计划差分 */
+export interface PlanDiff {
+  /** 新增的目标节点 */
+  added: PlanDiffEntry[]
+  /** 移除的目标节点 ID */
+  removed: string[]
+  /** 修改的字段 */
+  modified: PlanDiffModification[]
+}
+
+export interface PlanDiffEntry {
+  node: GoalNode
+  parentId: string | null
+}
+
+export interface PlanDiffModification {
+  nodeId: string
+  field: string
+  oldValue: unknown
+  newValue: unknown
+}
+
+let snapshotCounter = 0
+
+/** Plan Mode 管理器 — 作为 AgentManager 的扩展方法集 */
+export class PlanMode {
+  private snapshots = new Map<string, PlanSnapshot>()
+
+  /** 创建计划快照 — 深拷贝当前目标树 */
+  createSnapshot(goalTree: GoalNode[]): PlanSnapshot {
+    const id = `plan-snap-${++snapshotCounter}-${Date.now()}`
+    const snapshot: PlanSnapshot = {
+      id,
+      originalTree: deepCloneGoalTree(goalTree),
+      draftTree: deepCloneGoalTree(goalTree),
+      createdAt: Date.now(),
+    }
+    this.snapshots.set(id, snapshot)
+    return snapshot
+  }
+
+  /** 获取快照 */
+  getSnapshot(id: string): PlanSnapshot | undefined {
+    return this.snapshots.get(id)
+  }
+
+  /** 获取所有快照 */
+  listSnapshots(): PlanSnapshot[] {
+    return [...this.snapshots.values()]
+  }
+
+  /** 在草稿树上添加目标节点 */
+  addDraftGoal(snapshotId: string, goal: GoalNode, parentNodeId?: string): boolean {
+    const snap = this.snapshots.get(snapshotId)
+    if (!snap) return false
+
+    if (parentNodeId) {
+      const parent = findGoalInTree(snap.draftTree, parentNodeId)
+      if (!parent) return false
+      goal.parentId = parent.id
+      parent.children.push(goal)
+    } else {
+      goal.parentId = null
+      snap.draftTree.push(goal)
+    }
+    return true
+  }
+
+  /** 在草稿树上编辑目标节点 */
+  editDraftGoal(
+    snapshotId: string,
+    nodeId: string,
+    updates: { goal?: string; status?: GoalStatus; plan?: PlanStep[] },
+  ): boolean {
+    const snap = this.snapshots.get(snapshotId)
+    if (!snap) return false
+
+    const node = findGoalInTree(snap.draftTree, nodeId)
+    if (!node) return false
+
+    if (updates.goal !== undefined) node.goal = updates.goal
+    if (updates.status !== undefined) node.status = updates.status
+    if (updates.plan !== undefined) node.plan = updates.plan
+    node.updatedAt = Date.now()
+    return true
+  }
+
+  /** 在草稿树上移除目标节点 */
+  removeDraftGoal(snapshotId: string, nodeId: string): boolean {
+    const snap = this.snapshots.get(snapshotId)
+    if (!snap) return false
+    return removeGoalFromTree(snap.draftTree, nodeId)
+  }
+
+  /** 计算草稿与原始树的差分 */
+  computeDiff(snapshotId: string): PlanDiff | null {
+    const snap = this.snapshots.get(snapshotId)
+    if (!snap) return null
+
+    const diff: PlanDiff = { added: [], removed: [], modified: [] }
+
+    // 收集所有节点 ID
+    const originalIds = collectNodeIds(snap.originalTree)
+    const draftIds = collectNodeIds(snap.draftTree)
+
+    // 新增节点
+    for (const id of draftIds) {
+      if (!originalIds.has(id)) {
+        const node = findGoalInTree(snap.draftTree, id)
+        if (node) {
+          diff.added.push({ node, parentId: node.parentId })
+        }
+      }
+    }
+
+    // 移除节点
+    for (const id of originalIds) {
+      if (!draftIds.has(id)) {
+        diff.removed.push(id)
+      }
+    }
+
+    // 修改的节点
+    for (const id of originalIds) {
+      if (!draftIds.has(id)) continue
+      const orig = findGoalInTree(snap.originalTree, id)
+      const draft = findGoalInTree(snap.draftTree, id)
+      if (!orig || !draft) continue
+
+      if (orig.goal !== draft.goal) {
+        diff.modified.push({ nodeId: id, field: 'goal', oldValue: orig.goal, newValue: draft.goal })
+      }
+      if (orig.status !== draft.status) {
+        diff.modified.push({ nodeId: id, field: 'status', oldValue: orig.status, newValue: draft.status })
+      }
+      if (JSON.stringify(orig.plan) !== JSON.stringify(draft.plan)) {
+        diff.modified.push({ nodeId: id, field: 'plan', oldValue: orig.plan, newValue: draft.plan })
+      }
+    }
+
+    return diff
+  }
+
+  /** 丢弃快照 */
+  discardSnapshot(snapshotId: string): boolean {
+    return this.snapshots.delete(snapshotId)
+  }
+
+  /** 打印差分报告 */
+  printDiff(diff: PlanDiff): string {
+    let out = '=== Plan Diff ===\n'
+    if (diff.added.length > 0) {
+      out += `\n+ 新增 (${diff.added.length}):\n`
+      for (const a of diff.added) {
+        out += `  + [${a.node.id}] ${a.node.goal}${a.parentId ? ` (父: ${a.parentId})` : ' (根)'}\n`
+      }
+    }
+    if (diff.removed.length > 0) {
+      out += `\n- 移除 (${diff.removed.length}):\n`
+      for (const r of diff.removed) {
+        out += `  - ${r}\n`
+      }
+    }
+    if (diff.modified.length > 0) {
+      out += `\n~ 修改 (${diff.modified.length}):\n`
+      for (const m of diff.modified) {
+        out += `  ~ [${m.nodeId}].${m.field}: ${JSON.stringify(m.oldValue).slice(0, 80)} → ${JSON.stringify(m.newValue).slice(0, 80)}\n`
+      }
+    }
+    if (diff.added.length === 0 && diff.removed.length === 0 && diff.modified.length === 0) {
+      out += '\n(无变更)\n'
+    }
+    return out
+  }
+}
+
+// ---- 目标树辅助函数 ----
+
+function deepCloneGoalTree(tree: GoalNode[]): GoalNode[] {
+  return tree.map((node) => deepCloneGoalNode(node))
+}
+
+function deepCloneGoalNode(node: GoalNode): GoalNode {
+  return {
+    ...node,
+    plan: node.plan.map((s) => ({ ...s })),
+    children: node.children.map((c) => deepCloneGoalNode(c)),
+    escalationHistory: node.escalationHistory.map((e) => ({ ...e, reusableSteps: e.reusableSteps.map((s) => ({ ...s })) })),
+    directiveHistory: node.directiveHistory.map((d) => ({ ...d })),
+  }
+}
+
+function findGoalInTree(tree: GoalNode[], nodeId: string): GoalNode | undefined {
+  for (const node of tree) {
+    if (node.id === nodeId) return node
+    const found = findGoalInTree(node.children, nodeId)
+    if (found) return found
+  }
+  return undefined
+}
+
+function removeGoalFromTree(tree: GoalNode[], nodeId: string): boolean {
+  for (let i = 0; i < tree.length; i++) {
+    if (tree[i].id === nodeId) {
+      tree.splice(i, 1)
+      return true
+    }
+    if (removeGoalFromTree(tree[i].children, nodeId)) return true
+  }
+  return false
+}
+
+function collectNodeIds(tree: GoalNode[]): Set<string> {
+  const ids = new Set<string>()
+  for (const node of tree) {
+    ids.add(node.id)
+    for (const id of collectNodeIds(node.children)) ids.add(id)
+  }
+  return ids
+}
