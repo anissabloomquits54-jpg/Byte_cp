@@ -20,6 +20,7 @@
 export {
   // Provider 实现
   OpenAICompatibleProvider,
+  AnthropicCompatibleProvider,
   NanoBananaProvider,
   CopilotProvider,
   // Copilot 认证
@@ -29,6 +30,7 @@ export {
   listCopilotModels,
   // Provider 注册表
   registerProvider,
+  registerAnthropicProvider,
   registerImageProvider,
   getProvider,
   getImageProvider,
@@ -75,10 +77,94 @@ export type {
   UnifiedUsageReport,
 } from './provider/index.ts'
 
+// ---- Work Tree Server Kernel ----
+export {
+  WorkTreeServerKernel,
+  WorkTreeRootStore,
+  WorkAreaGuard,
+  createPortalHandshakeResponse,
+  WORKTREE_CAPABILITIES,
+  addResourcesToGrant,
+  addWorkAreaToGrant,
+  assertDelegationAllowed,
+  createRootGrant,
+  grantCoversResource,
+  grantCoversWorkArea,
+  grantHasCapability,
+  getDefaultWorkTreeRootFolderName,
+  mergeGrant,
+  normalizeCapabilityGrant,
+} from './worktree/index.ts'
+
+export type {
+  AccessBlockReportInput,
+  ApiProviderDeployment,
+  ApiProviderDeploymentStatus,
+  Capability,
+  CapabilityGrant,
+  CapabilityGrantDraft,
+  ClientInterventionRequest,
+  ClientNodeView,
+  ClientSession,
+  ClientSubject,
+  CreateClientSessionInput,
+  CreateWorkAreaInput,
+  CreateWorkTreeInput,
+  DelegateWorkNodeInput,
+  DeployApiProviderInput,
+  EvidencePolicy,
+  EvidenceRef,
+  NodeDirective,
+  ProgressBlockReportInput,
+  CreatePortalLinkInput,
+  CreatePortalNodeInput,
+  QueueClientInterventionInput,
+  QueuePortalMessageInput,
+  ReportingDuty,
+  RootServerInfo,
+  SupervisorBinding,
+  SupervisorCapability,
+  TimeRange,
+  PortalHandshakeAlgorithm,
+  PortalHandshakeState,
+  PortalHandshakeStatus,
+  PortalLink,
+  PortalLinkStatus,
+  PortalMessage,
+  PortalMessageDirection,
+  PortalMessageStatus,
+  PortalMessageType,
+  PortalVisibility,
+  StartPortalHandshakeInput,
+  VerifyPortalHandshakeInput,
+  WorkArea,
+  WorkAreaAccessDecision,
+  WorkAreaAccessRequest,
+  WorkEscalation,
+  WorkNode,
+  WorkNodeDuty,
+  WorkProgress,
+  WorkProgressAggregate,
+  WorkProgressStatus,
+  WorkReport,
+  WorkResource,
+  WorkResourceDraft,
+  WorkResourceType,
+  WorkTreeEvent,
+  WorkTreeEventHandler,
+  WorkTreeEventType,
+  WorkTreeState,
+  WorkTreeStoreOptions,
+  WorkTreeStatus,
+} from './worktree/index.ts'
+
 // ---- Agent OS 层 ----
 export {
   // 核心
   Agent,
+  DriftGuard,
+  DEFAULT_DRIFT_GUARD_CONFIG,
+  normalizeDriftGuardConfig,
   runAgentLoop,
   runChildrenParallel,
   AgentManager,
@@ -102,6 +188,7 @@ export {
   getAllTools,
   getToolsByTag,
   toToolDefinitions,
+  formatAgentRuntimeBindingForPrompt,
   // 内置工具
   webFetchTool,
   bashTool,
@@ -113,7 +200,9 @@ export {
 export type {
   // Agent 类型
   AgentConfig,
+  AgentActorBinding,
   AgentRole,
+  AgentAuthorityBinding,
   AgentStatus,
   AgentEvent,
   AgentEventHandler,
@@ -124,6 +213,15 @@ export type {
   CompressedMemory,
   AutoTrigger,
   AutonomousConfig,
+  AgentRuntimeBinding,
+  ModelSelectionBinding,
+  ProviderDeploymentBinding,
+  WorkTreeAgentBinding,
+  WorkTreeToolAccessBinding,
+  DriftGuardConfig,
+  DriftAssessment,
+  DriftGuardSnapshot,
+  DriftLabel,
   // 路由类型
   TaskType,
   DifficultyLevel,
@@ -200,6 +298,7 @@ import {
   listProviders as _listProviders,
 } from './provider/registry.ts'
 import type { ProviderConfig, ModelProvider } from './provider/types.ts'
+import type { CopilotProviderConfig } from './provider/copilot.ts'
 import { UsageMonitor, TokenBillingTracker as _TBT, SubscriptionBillingTracker as _SBT } from './provider/usage.ts'
 import type { UnifiedUsageReport } from './provider/usage.ts'
 import { webFetchTool, bashTool, fileReadTool, fileWriteTool, createSubAgentTool } from './os/tools/index.ts'
@@ -281,7 +380,7 @@ export class ByteOS {
   /**
    * 注册 Copilot provider（订阅制计费）
    */
-  registerCopilot(token: string, options?: { model?: string }): ModelProvider {
+  registerCopilot(token: string, options?: Partial<CopilotProviderConfig>): ModelProvider {
     const copilot = _createCopilot(token, options)
     this.monitor.attachSubscriptionProvider(copilot.usage)
     return copilot
@@ -321,7 +420,7 @@ export class ByteOS {
         tags: config.tags,
       })
       if (routing.provider && !agent.provider) {
-        agent.provider = routing.provider
+        try { agent.provider = this.router.resolveProvider(routing) } catch { /* no registered fallback provider */ }
       }
       if (routing.model && !agent.model) {
         agent.model = routing.model
@@ -351,7 +450,10 @@ export class ByteOS {
     const assessment = _assessDifficulty(message)
     agent.log(`难度评估: ${assessment.level} (${assessment.score}/100) — ${assessment.rationale}`)
 
-    return this.runtime.runManual(agent, message, options?.context)
+    return this.runtime.runManual(agent, message, {
+      context: options?.context,
+      signal: options?.signal,
+    })
   }
 
   /**

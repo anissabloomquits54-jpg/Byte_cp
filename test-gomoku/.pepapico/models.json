@@ -1,0 +1,14 @@
+{
+  "coordinator": {
+    "provider": "openrouter",
+    "model": "anthropic/claude-sonnet-4-5"
+  },
+  "worker": {
+    "provider": "openrouter",
+    "model": "anthropic/claude-sonnet-4-5"
+  },
+  "scanner": {
+    "provider": "openrouter",
+    "model": "anthropic/claude-sonnet-4-5"
+  }
+}

@@ -1,0 +1,25 @@
+{
+  // 当前项目默认使用的 Provider 名称
+  "default": "openrouter",
+
+  "providers": {
+    // OpenRouter: 也可以写成环境变量引用，例如 "${OPENROUTER_API_KEY}"
+    "openrouter": {
+      "type": "openrouter",
+      "apiKey": "${OPENROUTER_API_KEY}"
+    },
+
+    // GitHub Copilot: token 留空时请通过运行时授权重新写入
+    "copilot": {
+      "type": "copilot",
+      "token": ""
+    },
+
+    // 自定义 OpenAI 兼容服务
+    "custom": {
+      "type": "openai-compatible",
+      "baseUrl": "https://your-endpoint.example/v1",
+      "apiKey": "${CUSTOM_API_KEY}"
+    }
+  }
+}

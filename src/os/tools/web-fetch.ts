@@ -33,9 +33,9 @@ export const webFetchTool: Tool = {
   inputSchema: {
     type: 'object',
     properties: {
-      url: { type: 'string', description: '要请求的 URL', required: true },
-      method: { type: 'string', description: 'HTTP 方法', enum: ['GET', 'POST'], default: 'GET' },
-      headers: { type: 'object', description: '自定义请求头' },
+      url: { type: 'string', description: '要请求的 URL' },
+      method: { type: 'string', description: 'HTTP 方法 (GET 或 POST)' },
+      headers: { type: 'object', description: '自定义请求头', additionalProperties: { type: 'string' } },
       body: { type: 'string', description: '请求体（POST 时使用）' },
     },
     required: ['url'],

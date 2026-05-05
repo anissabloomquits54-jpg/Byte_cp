@@ -1,0 +1,9 @@
+{
+  "projectName": "test-gomoku-compat",
+  "projectPath": "D:\\Users\\hobbibean\\Documents\\micro\\mixed\\Byte_cp\\test-gomoku-compat",
+  "createdAt": "2026-04-24T13:24:17.754Z",
+  "lastActiveAt": "2026-04-24T13:33:38.086Z",
+  "alignmentStatus": "aligned",
+  "coordinatorId": "agent-1",
+  "projectCognition": "做一个 Python 命令行五子棋，支持双人对战和人机对战，项目结构尽量简单"
+}

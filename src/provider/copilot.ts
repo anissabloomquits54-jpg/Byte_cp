@@ -63,6 +63,9 @@ function getProxyAgent(): ProxyAgent | undefined {
 }
 
 function doFetch(url: string, init: Record<string, unknown>): Promise<Response> {
+  if (!init.signal) {
+    init.signal = AbortSignal.timeout(30_000)
+  }
   const agent = getProxyAgent()
   if (agent) init.dispatcher = agent
   return undiciFetch(url, init as never) as unknown as Promise<Response>
@@ -193,12 +196,22 @@ export async function authenticateCopilot(
     console.log(`输入授权码: ${deviceData.user_code}\n`)
   }
 
-  return pollForToken(
+  let pollCount = 0
+  const auth = await pollForToken(
     deviceData.device_code,
     deviceData.interval,
     deviceData.expires_in,
-    (status) => console.log(`  [Copilot Auth] ${status}`),
+    (_status) => {
+      pollCount++
+      if (pollCount === 1) {
+        process.stdout.write('  [Copilot Auth] 等待用户授权')
+      } else {
+        process.stdout.write('.')
+      }
+    },
   )
+  if (pollCount > 0) process.stdout.write('\n')
+  return auth
 }
 
 // ============================================================

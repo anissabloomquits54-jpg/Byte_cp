@@ -110,14 +110,15 @@ export class AgentRuntime {
   async runManual(
     agent: Agent,
     message: string,
-    context?: string,
+    options?: { context?: string; signal?: AbortSignal },
   ): Promise<AgentLoopResult> {
     this.signalBus.setActive(agent.id, true)
 
     try {
       const result = await runAgentLoop(agent, {
         userMessage: message,
-        context,
+        context: options?.context,
+        signal: options?.signal,
         permissionGuard: this.permissionGuard,
         returnToIdle: true,
         autonomous: false,

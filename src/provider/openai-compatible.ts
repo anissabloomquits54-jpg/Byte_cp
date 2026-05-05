@@ -34,6 +34,16 @@ function getProxyAgent(): ProxyAgent | undefined {
   return proxyAgent
 }
 
+function sanitizeChatBody(body: ChatRequest & { stream: boolean }): ChatRequest & { stream: boolean } {
+  return {
+    ...body,
+    messages: body.messages.map((message) => {
+      const { reasoning_content: _reasoningContent, ...rest } = message
+      return rest
+    }),
+  }
+}
+
 export class OpenAICompatibleProvider implements ModelProvider {
   readonly name: string
   private config: ProviderConfig
@@ -48,7 +58,7 @@ export class OpenAICompatibleProvider implements ModelProvider {
   }
 
   async chat(request: ChatRequest): Promise<ChatResponse> {
-    const body = { ...request, stream: false }
+    const body = sanitizeChatBody({ ...request, stream: false })
     const t0 = Date.now()
     const res = await this.fetch('/chat/completions', body)
 
@@ -65,7 +75,7 @@ export class OpenAICompatibleProvider implements ModelProvider {
   }
 
   async *chatStream(request: ChatRequest): AsyncIterable<ChatStreamChunk> {
-    const body = { ...request, stream: true }
+    const body = sanitizeChatBody({ ...request, stream: true })
     const t0 = Date.now()
     let ttft: number | undefined   // Time To First Token
     const res = await this.fetch('/chat/completions', body)

@@ -20,6 +20,7 @@ export type {
 export { LatencyTracker } from './types.ts'
 
 export { OpenAICompatibleProvider } from './openai-compatible.ts'
+export { AnthropicCompatibleProvider } from './anthropic-compatible.ts'
 export { NanoBananaProvider } from './nano-banana.ts'
 export {
   CopilotProvider,
@@ -36,6 +37,7 @@ export type {
 } from './copilot.ts'
 export {
   registerProvider,
+  registerAnthropicProvider,
   registerImageProvider,
   getProvider,
   getImageProvider,

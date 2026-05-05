@@ -1,0 +1,148 @@
+{
+  "meta": {
+    "demoName": "PepaPico Demo Auth Center",
+    "createdAt": "2026-05-04T08:07:20.493Z",
+    "updatedAt": "2026-05-04T08:21:53.279Z"
+  },
+  "users": [
+    {
+      "id": "e2aeb4ff-9255-49f6-b7f0-5f55d2fd9ad3",
+      "email": "cli-demo-user@example.com",
+      "displayName": "CLI Demo User",
+      "role": "user",
+      "status": "active",
+      "passwordSalt": "5784503ad2f0ff6e925f7a7c4d5590d6",
+      "passwordHash": "4ce456a236e960613a4f163d46c022a58075cf61579db6be4d8888d60683baf341485a1cbdce527b3f06eb0ba71a64a868a42d19544c9dabdda254e20babdb61",
+      "createdAt": "2026-05-04T08:21:14.198Z",
+      "updatedAt": "2026-05-04T08:21:14.198Z"
+    },
+    {
+      "id": "94e82d57-f862-4a06-8ce7-65eda1184c97",
+      "email": "demo-user-1777882070340@example.com",
+      "displayName": "Demo Flow User",
+      "role": "user",
+      "status": "active",
+      "passwordSalt": "1fbf15302a3c3dc03a5d8d380d3f86ea",
+      "passwordHash": "32eb781d56eab0af2a981d8a13ac0c6121a1b0b6e2af00921cc61837fc0c0279cba79948998c58d346cfe92e7d4885d166ee3f4736091829920878ee225aab71",
+      "createdAt": "2026-05-04T08:07:50.358Z",
+      "updatedAt": "2026-05-04T08:07:50.549Z",
+      "lastPasswordResetAt": "2026-05-04T08:07:50.494Z",
+      "lastLoginAt": "2026-05-04T08:07:50.548Z"
+    },
+    {
+      "id": "e8365845-aa8d-4407-9710-fbb303a51725",
+      "email": "demo-admin@pepapico.local",
+      "displayName": "Pepa Demo Admin",
+      "role": "admin",
+      "status": "active",
+      "passwordSalt": "f0def26e5a94d73eb9e092317f117f07",
+      "passwordHash": "872e431ebc59f29db06207dda396f24dbb594d35190c0793a222e59029a5834956bcf118d1cdda9a4a6f49f7d0283ffe055817dfae78150f9167a59422b99680",
+      "createdAt": "2026-05-04T08:07:20.493Z",
+      "updatedAt": "2026-05-04T08:21:53.279Z",
+      "lastLoginAt": "2026-05-04T08:21:53.279Z"
+    }
+  ],
+  "sessions": [
+    {
+      "token": "EeMqdiqJvahKedUIjXrSJgsQprk1DUu6",
+      "userId": "e8365845-aa8d-4407-9710-fbb303a51725",
+      "createdAt": "2026-05-04T08:21:53.279Z",
+      "expiresAt": "2026-05-04T20:21:53.279Z"
+    },
+    {
+      "token": "8eWqeSLSuGXoABvixgmcklWpXtYeKj2q",
+      "userId": "e8365845-aa8d-4407-9710-fbb303a51725",
+      "createdAt": "2026-05-04T08:07:50.610Z",
+      "expiresAt": "2026-05-04T20:07:50.610Z"
+    },
+    {
+      "token": "f5tUHEIEMiu-VkRrxIKtycl7thgAtf71",
+      "userId": "94e82d57-f862-4a06-8ce7-65eda1184c97",
+      "createdAt": "2026-05-04T08:07:50.549Z",
+      "expiresAt": "2026-05-04T20:07:50.549Z"
+    }
+  ],
+  "audit": [
+    {
+      "id": "d1c2f615-9a60-4059-9bf3-5219c33b4353",
+      "at": "2026-05-04T08:21:53.279Z",
+      "type": "user.logged_in",
+      "actorUserId": "e8365845-aa8d-4407-9710-fbb303a51725",
+      "actorEmail": "demo-admin@pepapico.local",
+      "targetUserId": "e8365845-aa8d-4407-9710-fbb303a51725",
+      "detail": "用户登录 demo-admin@pepapico.local"
+    },
+    {
+      "id": "2a3480bf-6a46-4571-9f6f-402aabdfde25",
+      "at": "2026-05-04T08:21:38.591Z",
+      "type": "user.logged_out",
+      "actorUserId": "e2aeb4ff-9255-49f6-b7f0-5f55d2fd9ad3",
+      "actorEmail": "cli-demo-user@example.com",
+      "targetUserId": "e2aeb4ff-9255-49f6-b7f0-5f55d2fd9ad3",
+      "detail": "用户退出登录 cli-demo-user@example.com"
+    },
+    {
+      "id": "7ca581d9-582c-426d-8623-6e11e87bb57d",
+      "at": "2026-05-04T08:21:14.233Z",
+      "type": "user.registered",
+      "actorUserId": "e2aeb4ff-9255-49f6-b7f0-5f55d2fd9ad3",
+      "actorEmail": "cli-demo-user@example.com",
+      "targetUserId": "e2aeb4ff-9255-49f6-b7f0-5f55d2fd9ad3",
+      "detail": "注册账号 cli-demo-user@example.com"
+    },
+    {
+      "id": "c53a8254-d4f7-480c-bfdd-8087b316d0bb",
+      "at": "2026-05-04T08:07:50.610Z",
+      "type": "user.logged_in",
+      "actorUserId": "e8365845-aa8d-4407-9710-fbb303a51725",
+      "actorEmail": "demo-admin@pepapico.local",
+      "targetUserId": "e8365845-aa8d-4407-9710-fbb303a51725",
+      "detail": "用户登录 demo-admin@pepapico.local"
+    },
+    {
+      "id": "431899fb-884f-435b-b50a-2fdebf58fc52",
+      "at": "2026-05-04T08:07:50.549Z",
+      "type": "user.logged_in",
+      "actorUserId": "94e82d57-f862-4a06-8ce7-65eda1184c97",
+      "actorEmail": "demo-user-1777882070340@example.com",
+      "targetUserId": "94e82d57-f862-4a06-8ce7-65eda1184c97",
+      "detail": "用户登录 demo-user-1777882070340@example.com"
+    },
+    {
+      "id": "923be0fa-3c15-4405-8996-415165071de0",
+      "at": "2026-05-04T08:07:50.494Z",
+      "type": "auth.password_reset.completed",
+      "actorUserId": "94e82d57-f862-4a06-8ce7-65eda1184c97",
+      "actorEmail": "demo-user-1777882070340@example.com",
+      "targetUserId": "94e82d57-f862-4a06-8ce7-65eda1184c97",
+      "detail": "密码已重置 demo-user-1777882070340@example.com"
+    },
+    {
+      "id": "54dcc624-6744-4d4a-8df7-4946728ff0e6",
+      "at": "2026-05-04T08:07:50.415Z",
+      "type": "auth.forgot_password.requested",
+      "actorUserId": "94e82d57-f862-4a06-8ce7-65eda1184c97",
+      "actorEmail": "demo-user-1777882070340@example.com",
+      "targetUserId": "94e82d57-f862-4a06-8ce7-65eda1184c97",
+      "detail": "用户发起找回密码 demo-user-1777882070340@example.com"
+    },
+    {
+      "id": "be767157-7abd-4ed6-8dc1-5b3486b05e7f",
+      "at": "2026-05-04T08:07:50.400Z",
+      "type": "user.registered",
+      "actorUserId": "94e82d57-f862-4a06-8ce7-65eda1184c97",
+      "actorEmail": "demo-user-1777882070340@example.com",
+      "targetUserId": "94e82d57-f862-4a06-8ce7-65eda1184c97",
+      "detail": "注册账号 demo-user-1777882070340@example.com"
+    },
+    {
+      "id": "b6cb397b-7a22-4afc-bdff-d78f715ac177",
+      "at": "2026-05-04T08:07:20.493Z",
+      "type": "system.seed_admin_created",
+      "actorUserId": "e8365845-aa8d-4407-9710-fbb303a51725",
+      "actorEmail": "demo-admin@pepapico.local",
+      "targetUserId": "e8365845-aa8d-4407-9710-fbb303a51725",
+      "detail": "创建初始管理员 demo-admin@pepapico.local"
+    }
+  ]
+}

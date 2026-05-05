@@ -13,6 +13,10 @@
 import type { Tool } from './tool.ts'
 import type { ChatMessage, ModelProvider } from '../provider/types.ts'
 import type { AgentSignal } from './signal-bus.ts'
+import { DriftGuard } from './drift-guard.ts'
+import type { DriftGuardConfig, DriftGuardSnapshot, DriftLabel } from './drift-guard.ts'
+import type { Capability, ClientSubject } from '../worktree/types.ts'
+import type { WorkTreeServerKernel } from '../worktree/server-kernel.ts'
 
 // ---- Agent 角色 ----
 
@@ -50,6 +54,102 @@ export interface AutonomousConfig {
   autoPrompt?: string
 }
 
+export interface WorkTreeToolAccessBinding {
+  capability: Capability
+  workAreaId?: string
+  workAreaIdArg?: string
+  resourceIdArg?: string
+  detail?: string
+  escalateOnDeny?: boolean
+}
+
+export interface WorkTreeAgentBinding {
+  kernel: WorkTreeServerKernel
+  nodeId: string
+  defaultWorkAreaId?: string
+  toolAccess?: Record<string, WorkTreeToolAccessBinding>
+  progressBlockOnToolError?: boolean
+}
+
+export interface ProviderDeploymentBinding {
+  deploymentId: string
+  providerKey: string
+  defaultModel?: string
+}
+
+export interface AgentAuthorityBinding {
+  mode: 'tree-authority' | 'local-helper'
+  providerOwner: 'tree' | 'personal'
+  modelOwner: 'tree' | 'personal'
+  helperCarrierEnabled: boolean
+}
+
+export interface AgentActorBinding {
+  source: 'local-cli' | 'client-session'
+  subject: ClientSubject
+  sessionId?: string
+  role?: string
+  email?: string
+}
+
+export interface ModelSelectionBinding {
+  modelId: string
+  assignedBy?: 'coordinator' | 'worker' | 'scanner' | 'depth-override' | 'tag-override' | 'manual'
+}
+
+export interface AgentRuntimeBinding {
+  worktree?: WorkTreeAgentBinding
+  modelSelection?: ModelSelectionBinding
+  providerDeployment?: ProviderDeploymentBinding
+  authority?: AgentAuthorityBinding
+  actor?: AgentActorBinding
+}
+
+export function formatAgentRuntimeBindingForPrompt(binding: AgentRuntimeBinding | undefined): string {
+  if (!binding) return ''
+
+  const lines = ['# Runtime Binding']
+
+  if (binding.authority) {
+    lines.push(
+      `- authority: ${binding.authority.mode} provider-owner=${binding.authority.providerOwner} model-owner=${binding.authority.modelOwner} helper-carrier=${binding.authority.helperCarrierEnabled ? 'enabled' : 'disabled'}`,
+    )
+  }
+
+  if (binding.actor) {
+    const displayName = binding.actor.subject.displayName ?? binding.actor.subject.id
+    const actorParts = [
+      `- actor: ${binding.actor.source}`,
+      `subject=${binding.actor.subject.type}:${binding.actor.subject.id}`,
+      `display=${displayName}`,
+    ]
+    if (binding.actor.email) actorParts.push(`email=${binding.actor.email}`)
+    if (binding.actor.role) actorParts.push(`role=${binding.actor.role}`)
+    if (binding.actor.sessionId) actorParts.push(`session=${binding.actor.sessionId}`)
+    lines.push(actorParts.join(' '))
+  }
+
+  if (binding.worktree) {
+    lines.push(
+      `- worktree: node=${binding.worktree.nodeId}${binding.worktree.defaultWorkAreaId ? ` area=${binding.worktree.defaultWorkAreaId}` : ''}`,
+    )
+  }
+
+  if (binding.modelSelection) {
+    lines.push(
+      `- model-selection: ${binding.modelSelection.modelId}${binding.modelSelection.assignedBy ? ` assigned-by=${binding.modelSelection.assignedBy}` : ''}`,
+    )
+  }
+
+  if (binding.providerDeployment) {
+    lines.push(
+      `- provider-deployment: ${binding.providerDeployment.providerKey}/${binding.providerDeployment.deploymentId}${binding.providerDeployment.defaultModel ? ` default-model=${binding.providerDeployment.defaultModel}` : ''}`,
+    )
+  }
+
+  return lines.join('\n')
+}
+
 // ---- Agent 配置 ----
 
 export interface AgentConfig {
@@ -81,6 +181,10 @@ export interface AgentConfig {
   watchTags?: string[]
   /** 自主模式配置 */
   autonomous?: Partial<AutonomousConfig>
+  /** 内建 DriftGuard 配置 */
+  driftGuard?: DriftGuard | { mainGoal?: string; config?: Partial<DriftGuardConfig> }
+  /** 运行时绑定：对接 WorkTree / provider deployment 等控制面 */
+  runtimeBinding?: AgentRuntimeBinding
 }
 
 // ---- 任务通知（子 agent 完成后回报给父 agent） ----
@@ -145,6 +249,7 @@ export type AgentEvent =
   | { type: 'woken'; agentId: string; source: string; reason?: string }
   | { type: 'recycled'; agentId: string; memory: CompressedMemory }
   | { type: 'watch_tags_changed'; agentId: string; tags: string[] }
+  | { type: 'drift_delegated'; agentId: string; childId: string; score: number; label: DriftLabel; goal: string }
 
 export type AgentEventHandler = (event: AgentEvent) => void
 
@@ -164,6 +269,10 @@ export class Agent {
   provider: ModelProvider | undefined
   /** 使用的模型 */
   model: string | undefined
+  /** 内建偏航守卫 */
+  driftGuard: DriftGuard | null = null
+  /** 外部控制面绑定，例如 WorkTree 节点与 provider deployment */
+  runtimeBinding: AgentRuntimeBinding | undefined
   /** 最大轮次 */
   maxTurns: number
   /** 最大 token */
@@ -226,6 +335,12 @@ export class Agent {
     this.tags = config.tags ?? []
     this.provider = config.provider
     this.model = config.model
+    this.driftGuard = config.driftGuard instanceof DriftGuard
+      ? config.driftGuard
+      : config.driftGuard
+        ? new DriftGuard(config.driftGuard.mainGoal ?? '', config.driftGuard.config)
+        : null
+    this.runtimeBinding = config.runtimeBinding
     this.maxTurns = config.maxTurns ?? 20
     this.maxBudgetTokens = config.maxBudgetTokens ?? 100_000
 
@@ -279,8 +394,8 @@ export class Agent {
     this.emit({ type: 'signal_received', agentId: this.id, signal })
     this.signalsHandled++
 
-    if (signal.type === 'wake' && this.wakeResolver) {
-      // agent 正在 idle 等待唤醒 → 立即解除
+    if (this.wakeResolver) {
+      // agent 正在 idle 等待唤醒 → 任意信号都可以恢复执行
       this.wakeResolver(signal)
       this.wakeResolver = null
     } else {
@@ -300,10 +415,9 @@ export class Agent {
    */
   waitForWake(): Promise<AgentSignal> {
     return new Promise<AgentSignal>((resolve) => {
-      // 先检查队列中是否有待处理的 wake 信号
-      const wakeIdx = this.signalQueue.findIndex((s) => s.type === 'wake')
-      if (wakeIdx !== -1) {
-        const signal = this.signalQueue.splice(wakeIdx, 1)[0]
+      // 先检查队列中是否已有待处理信号
+      if (this.signalQueue.length > 0) {
+        const signal = this.signalQueue.shift()!
         resolve(signal)
         return
       }
@@ -366,7 +480,10 @@ export class Agent {
    * - 父节点自动继承子节点的所有 watchTags
    */
   createChild(config: AgentConfig): Agent {
-    const child = new Agent(config)
+    const child = new Agent({
+      ...config,
+      runtimeBinding: config.runtimeBinding ?? this.runtimeBinding,
+    })
     child.parent = this
     this.children.push(child)
 
@@ -560,6 +677,18 @@ export class Agent {
   buildSystemMessage(): string {
     let system = this.systemPrompt
 
+    if (this.tools.length > 0) {
+      system += '\n\n# 可用工具\n'
+      for (const tool of this.tools) {
+        const prompt = tool.prompt?.() ?? tool.description
+        system += `- ${tool.name}: ${prompt}\n`
+      }
+    }
+
+    if (this.driftGuard && this.driftGuard.mainGoal) {
+      system += `\n\n# DriftGuard\n当前主线目标: ${this.driftGuard.mainGoal}\n规则:\n- 优先推进主线目标，不要长时间停留在旁支细节\n- 如果收到 [系统][DriftGuard] 回归提示，先吸收结果再继续主线\n- 发现自己正在深入无关细节时，立即收束并回到主任务\n`
+    }
+
     // 注入待处理的子 agent 通知
     if (this.childNotifications.length > 0) {
       system += '\n\n# 子 Agent 通知\n'
@@ -590,6 +719,11 @@ export class Agent {
     for (let i = this.messages.length - 1; i >= 0; i--) {
       const msg = this.messages[i]
       if (msg.role === 'assistant' && typeof msg.content === 'string') {
+        const reasoning = typeof msg.reasoning_content === 'string' ? msg.reasoning_content.trim() : ''
+        const content = msg.content.trim()
+        if (reasoning) {
+          return `<think>\n${reasoning}\n</think>${content ? `\n\n${content}` : ''}`
+        }
         return msg.content
       }
     }
@@ -601,6 +735,23 @@ export class Agent {
     const lastMsg = this.getLastAssistantMessage()
     if (lastMsg.length <= 200) return lastMsg
     return lastMsg.slice(0, 200) + '...'
+  }
+
+  setDriftGuard(mainGoal: string, config?: Partial<DriftGuardConfig>): DriftGuard {
+    this.driftGuard = new DriftGuard(mainGoal, config)
+    return this.driftGuard
+  }
+
+  disableDriftGuard(): void {
+    this.driftGuard = null
+  }
+
+  setRuntimeBinding(binding: AgentRuntimeBinding | undefined): void {
+    this.runtimeBinding = binding
+  }
+
+  getDriftGuardSnapshot(): DriftGuardSnapshot | null {
+    return this.driftGuard?.snapshot() ?? null
   }
 
   /** 获取完整的 agent 层级树（包含信号信息） */

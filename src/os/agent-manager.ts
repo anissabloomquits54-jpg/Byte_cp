@@ -259,6 +259,24 @@ export class AgentManager {
     }
   }
 
+  setPolicy(policy: Partial<PermissionPolicy>): void {
+    if (policy.roleDefaults) {
+      this.policy.roleDefaults = {
+        ...this.policy.roleDefaults,
+        ...policy.roleDefaults,
+      }
+    }
+    if (policy.depthRules) {
+      this.policy.depthRules = {
+        ...this.policy.depthRules,
+        ...policy.depthRules,
+      }
+    }
+    if (policy.overrides) {
+      this.policy.overrides = policy.overrides
+    }
+  }
+
   /** 设置事件回调 */
   setEventHandler(handler: (event: ManagerEvent) => void): void {
     this.onEvent = handler
@@ -419,9 +437,64 @@ export class AgentManager {
     return this.goalTree.get(agentId)
   }
 
+  /** 按 goal node id 获取目标节点 */
+  getGoalById(goalId: string): GoalNode | undefined {
+    return this.findGoalById(goalId)
+  }
+
   /** 获取完整目标树 */
   getGoalTree(): GoalNode[] {
     return this.rootGoals
+  }
+
+  /**
+   * 直接强制修改某个节点目标。
+   * - 当前节点与其子树会收到 revise 指令
+   * - 祖先节点不会被强制改写 goal，但会记录该修订并标记为 revised
+   */
+  forceReviseGoal(
+    agentId: string,
+    newGoal: string,
+    options?: { reason?: string; source?: 'ai' | 'human' },
+  ): { node: GoalNode; affectedAncestors: GoalNode[] } {
+    const node = this.goalTree.get(agentId)
+    if (!node) {
+      throw new Error(`目标节点不存在: ${agentId}`)
+    }
+
+    const reason = options?.reason ?? '人工强制修订目标'
+    const source = options?.source ?? 'human'
+
+    this.cascadeForcedGoalRevision(node, newGoal, reason, source)
+
+    const reusableSteps = node.plan.filter((step) => step.status === 'done' && step.reusable)
+    const affectedAncestors: GoalNode[] = []
+    let parent = node.parentId ? this.findGoalById(node.parentId) : undefined
+
+    while (parent) {
+      const previousStatus = parent.status
+      if (parent.status !== 'blocked') {
+        parent.status = 'revised'
+      }
+      parent.propagation = 'none'
+      parent.updatedAt = Date.now()
+      parent.escalationHistory.push({
+        fromAgentId: agentId,
+        goalNodeId: node.id,
+        reason,
+        suggestedRevision: newGoal,
+        suggestAbandon: false,
+        reusableSteps,
+        timestamp: Date.now(),
+      })
+      if (previousStatus !== parent.status) {
+        this.emit({ type: 'goal_status_changed', nodeId: parent.id, from: previousStatus, to: parent.status })
+      }
+      affectedAncestors.push(parent)
+      parent = parent.parentId ? this.findGoalById(parent.parentId) : undefined
+    }
+
+    return { node, affectedAncestors }
   }
 
   // ============================================================
@@ -939,6 +1012,33 @@ export class AgentManager {
     }
 
     node.propagation = 'none' // 传播完成
+  }
+
+  private cascadeForcedGoalRevision(
+    node: GoalNode,
+    newGoal: string,
+    reason: string,
+    source: 'ai' | 'human',
+  ): void {
+    this.propagateDown(node, {
+      toAgentId: node.agentId,
+      goalNodeId: node.id,
+      decision: 'revise',
+      newGoal,
+      retainStepIds: node.plan.filter((step) => step.status === 'done' || step.status === 'reused').map((step) => step.id),
+      reason,
+      decisionSource: source,
+      timestamp: Date.now(),
+    })
+
+    for (const child of node.children) {
+      this.cascadeForcedGoalRevision(
+        child,
+        `适配父目标修改: ${newGoal}`,
+        `来自上级 ${node.agentId} 的目标修订传播`,
+        source,
+      )
+    }
   }
 
   /** 已废弃，保留兼容：改用 submitHumanDecision */

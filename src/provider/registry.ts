@@ -5,6 +5,7 @@
 
 import type { ModelProvider, ImageProvider, ProviderConfig } from './types.ts'
 import { OpenAICompatibleProvider } from './openai-compatible.ts'
+import { AnthropicCompatibleProvider } from './anthropic-compatible.ts'
 import { NanoBananaProvider } from './nano-banana.ts'
 import { CopilotProvider } from './copilot.ts'
 import type { CopilotProviderConfig } from './copilot.ts'
@@ -14,6 +15,7 @@ const KNOWN_PROVIDERS: Record<string, string> = {
   openai: 'https://api.openai.com/v1',
   openrouter: 'https://openrouter.ai/api/v1',
   deepseek: 'https://api.deepseek.com/v1',
+  anthropic: 'https://api.anthropic.com',
   groq: 'https://api.groq.com/openai/v1',
   ollama: 'http://localhost:11434/v1',
   together: 'https://api.together.xyz/v1',
@@ -39,6 +41,21 @@ export function registerProvider(
   }
 
   const provider = new OpenAICompatibleProvider(name, { ...config, baseURL })
+  chatRegistry.set(name, provider)
+  return provider
+}
+
+/** 注册一个 Anthropic 兼容 provider */
+export function registerAnthropicProvider(
+  name: string,
+  config: ProviderConfig,
+): ModelProvider {
+  const baseURL = config.baseURL || KNOWN_PROVIDERS[name.toLowerCase()]
+  if (!baseURL) {
+    throw new Error(`Unknown provider "${name}" and no baseURL provided`)
+  }
+
+  const provider = new AnthropicCompatibleProvider(name, { ...config, baseURL })
   chatRegistry.set(name, provider)
   return provider
 }

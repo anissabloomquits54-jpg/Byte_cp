@@ -20,6 +20,43 @@ export type ContentPartImage = {
 
 export type ContentPart = ContentPartText | ContentPartImage
 
+export type AnthropicTextContentBlock = {
+  type: 'text'
+  text: string
+}
+
+export type AnthropicThinkingContentBlock = {
+  type: 'thinking'
+  thinking: string
+  signature?: string
+}
+
+export type AnthropicRedactedThinkingContentBlock = {
+  type: 'redacted_thinking'
+  data: string
+}
+
+export type AnthropicToolUseContentBlock = {
+  type: 'tool_use'
+  id: string
+  name: string
+  input: unknown
+}
+
+export type AnthropicToolResultContentBlock = {
+  type: 'tool_result'
+  tool_use_id: string
+  content: string
+  is_error?: boolean
+}
+
+export type AnthropicContentBlock =
+  | AnthropicTextContentBlock
+  | AnthropicThinkingContentBlock
+  | AnthropicRedactedThinkingContentBlock
+  | AnthropicToolUseContentBlock
+  | AnthropicToolResultContentBlock
+
 export type MessageRole = 'system' | 'user' | 'assistant' | 'tool'
 
 export interface ChatMessage {
@@ -28,6 +65,10 @@ export interface ChatMessage {
   name?: string
   tool_call_id?: string // role=tool 时关联的 tool_call id
   tool_calls?: ToolCall[] // role=assistant 时模型返回的工具调用
+  reasoning_content?: string // DeepSeek reasoning models 返回的思考内容；不可直接回传到下一轮请求
+  providerState?: {
+    anthropicContentBlocks?: AnthropicContentBlock[]
+  }
 }
 
 // ---- Tool / Function Calling ----
@@ -62,6 +103,8 @@ export interface ChatRequest {
   temperature?: number
   max_tokens?: number
   top_p?: number
+  reasoning_effort?: 'low' | 'medium' | 'high'
+  thinking?: { type: 'enabled' | 'disabled' }
   stream?: boolean
   stop?: string | string[]
   response_format?: { type: 'text' | 'json_object' }
@@ -96,6 +139,7 @@ export interface ChatResponse {
 export interface StreamDelta {
   role?: MessageRole
   content?: string
+  reasoning_content?: string
   tool_calls?: Partial<ToolCall>[]
 }
 

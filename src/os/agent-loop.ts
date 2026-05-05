@@ -24,6 +24,12 @@ import type { PermissionGuard } from './permission-guard.ts'
 const MAX_API_RETRIES = 3
 const RETRY_BASE_DELAY_MS = 1000
 const RETRYABLE_STATUS_CODES = new Set([429, 500, 502, 503, 504])
+const XML_TOOL_NAME_ALIASES: Record<string, string> = {
+  read_file: 'file_read',
+  write_file: 'file_write',
+  list_dir: 'bash',
+  list_directory: 'bash',
+}
 
 export interface AgentLoopOptions {
   /** 用户输入 */
@@ -53,6 +59,8 @@ export interface AgentLoopResult {
   durationMs: number
   /** 是否因权限被拒绝而终止 */
   abortedByPermission: boolean
+  /** 是否因外部中止信号而提前终止 */
+  abortedBySignal?: boolean
 }
 
 /**
@@ -73,10 +81,19 @@ export async function runAgentLoop(
   agent.setStatus('running')
   agent.startTime = Date.now()
 
-  // 构建初始消息
+  if (agent.driftGuard) {
+    const runGoal = agent.role === 'coordinator' || !agent.driftGuard.mainGoal.trim()
+      ? options.userMessage
+      : undefined
+    agent.driftGuard.beginRun(runGoal)
+  }
+
+  // 构建初始消息，保留上一轮的文本对话脉络。
   const systemContent = agent.buildSystemMessage()
+  const carriedMessages = buildCarryoverMessages(agent.messages)
   agent.messages = [
     { role: 'system', content: systemContent },
+    ...carriedMessages,
     {
       role: 'user',
       content: options.context
@@ -90,12 +107,14 @@ export async function runAgentLoop(
 
   let turns = 0
   let abortedByPermission = false
+  let abortedBySignal = false
 
   try {
     while (turns < agent.maxTurns) {
       // 检查中止
       if (options.signal?.aborted) {
         agent.setStatus('killed')
+        abortedBySignal = true
         break
       }
 
@@ -136,6 +155,16 @@ export async function runAgentLoop(
       }
 
       const assistantMsg = choice.message
+
+      if ((!assistantMsg.tool_calls || assistantMsg.tool_calls.length === 0) && typeof assistantMsg.content === 'string') {
+        const compat = extractXmlToolCalls(assistantMsg.content, toolMap)
+        if (compat.toolCalls.length > 0) {
+          assistantMsg.tool_calls = compat.toolCalls
+          assistantMsg.content = compat.remainingContent
+          agent.log(`模型返回 XML 工具标签，已兼容解析 ${compat.toolCalls.length} 个调用`)
+        }
+      }
+
       agent.messages.push(assistantMsg)
 
       // 输出文本
@@ -147,39 +176,40 @@ export async function runAgentLoop(
         })
       }
 
-      // 无 tool_calls → 结束循环
+      if (assistantMsg.tool_calls && assistantMsg.tool_calls.length > 0) {
+        const execResult = await executeToolCalls(
+          agent,
+          assistantMsg.tool_calls,
+          toolMap,
+          options.signal,
+          options.permissionGuard,
+          options.autonomous,
+        )
+
+        if (execResult.aborted) {
+          abortedByPermission = true
+          agent.log('Agent 因权限拒绝而终止')
+          agent.messages.push({
+            role: 'user',
+            content: '[系统] 操作因权限被拒绝而终止。',
+          })
+          break
+        }
+
+        for (const tr of execResult.results) {
+          agent.messages.push(tr)
+        }
+
+        agent.toolUses += assistantMsg.tool_calls.length
+      }
+
+      const driftDelegated = await handleDriftCheck(agent, assistantMsg, options)
+      if (driftDelegated) continue
+
       if (!assistantMsg.tool_calls || assistantMsg.tool_calls.length === 0) {
         agent.log('模型结束响应（无工具调用）')
         break
       }
-
-      // 执行工具调用（带权限检查 + 并行执行）
-      const execResult = await executeToolCalls(
-        agent,
-        assistantMsg.tool_calls,
-        toolMap,
-        options.signal,
-        options.permissionGuard,
-        options.autonomous,
-      )
-
-      if (execResult.aborted) {
-        abortedByPermission = true
-        agent.log('Agent 因权限拒绝而终止')
-        // 添加一条消息告知模型
-        agent.messages.push({
-          role: 'user',
-          content: '[系统] 操作因权限被拒绝而终止。',
-        })
-        break
-      }
-
-      // 将工具结果追加到消息历史
-      for (const tr of execResult.results) {
-        agent.messages.push(tr)
-      }
-
-      agent.toolUses += assistantMsg.tool_calls.length
     }
 
     // 完成后回到 idle（不是 done），除非被 kill
@@ -189,6 +219,7 @@ export async function runAgentLoop(
     }
   } catch (err) {
     agent.setStatus('failed')
+    reportProgressBlockForAgent(agent, `模型执行失败: ${err instanceof Error ? err.message : String(err)}`)
     agent.log(`Agent 错误: ${err instanceof Error ? err.message : String(err)}`)
     throw err
   }
@@ -200,13 +231,101 @@ export async function runAgentLoop(
 
   const durationMs = Date.now() - agent.startTime
   return {
-    response: agent.getLastAssistantMessage(),
+    response: abortedBySignal ? '已停止当前运行。' : agent.getLastAssistantMessage(),
     totalTokens: agent.totalTokens,
     toolUses: agent.toolUses,
     turns,
     durationMs,
     abortedByPermission,
+    abortedBySignal,
   }
+}
+
+function buildCarryoverMessages(messages: ChatMessage[]): ChatMessage[] {
+  return messages
+    .filter((message) => message.role === 'user' || message.role === 'assistant')
+    .filter((message) => typeof message.content === 'string' && message.content.trim().length > 0)
+    .filter((message) => message.role !== 'assistant' || !message.tool_calls || message.tool_calls.length === 0)
+    .slice(-16)
+    .map((message) => ({
+      role: message.role,
+      content: String(message.content),
+    }))
+}
+
+async function handleDriftCheck(
+  agent: Agent,
+  assistantMsg: ChatMessage,
+  options: AgentLoopOptions,
+): Promise<boolean> {
+  if (!agent.driftGuard) return false
+
+  const assessment = agent.driftGuard.assess(
+    agent.messages,
+    typeof assistantMsg.content === 'string' ? assistantMsg.content : '',
+    assistantMsg.tool_calls?.length ?? 0,
+  )
+
+  if (!assessment.shouldDelegate || !agent.provider || !agent.model) return false
+
+  const child = agent.createChild({
+    name: `drift-handler-${agent.children.length + 1}`,
+    role: 'worker',
+    systemPrompt: '你是 DriftGuard 分流 Worker。只处理当前旁支问题，并输出让主线 Agent 能立即继续推进的简明结论。不要扩展任务范围。',
+    provider: agent.provider,
+    model: agent.model,
+    maxTurns: agent.driftGuard.config.delegationMaxTurns,
+    tools: agent.tools.filter((tool) => tool.name !== 'sub_agent'),
+  })
+
+  agent.emit({
+    type: 'drift_delegated',
+    agentId: agent.id,
+    childId: child.id,
+    score: assessment.score,
+    label: assessment.label,
+    goal: agent.driftGuard.mainGoal,
+  })
+  agent.log(`[DriftGuard] score=${assessment.score} ${assessment.label}，已分流给 ${child.name}`)
+
+  let delegateSummary = ''
+  try {
+    const result = await runAgentLoop(child, {
+      userMessage: buildDriftDelegationTask(agent, assessment),
+      context: options.context,
+      signal: options.signal,
+      permissionGuard: options.permissionGuard,
+      returnToIdle: true,
+      autonomous: false,
+    })
+    delegateSummary = result.response.trim() || '子 Agent 未返回文本结果'
+  } catch (error) {
+    delegateSummary = `分流处理失败: ${error instanceof Error ? error.message : String(error)}`
+  }
+
+  agent.driftGuard.markDelegated()
+  agent.recycleChild(child.id)
+  agent.messages.push({
+    role: 'user',
+    content: `[系统][DriftGuard] 检测到你连续偏离主线目标 "${agent.driftGuard.mainGoal}"（${assessment.reason}）。\n相关子问题已交给 ${child.name} 处理，结果如下：\n${delegateSummary.slice(0, 1600)}\n\n请基于这份结果回到主线目标，直接推进主任务，不要继续深挖旁支。`,
+  })
+  return true
+}
+
+function buildDriftDelegationTask(agent: Agent, assessment: { label: string; reason: string }): string {
+  const recentContext = summarizeRecentMessages(agent.messages)
+  return `主线目标: ${agent.driftGuard?.mainGoal ?? '未设置'}\n偏离类型: ${assessment.label}\n偏离原因: ${assessment.reason}\n\n请只处理当前旁支问题，并产出一段可以直接交还给主线 Agent 的结论、修复建议或下一步动作。\n\n最近上下文:\n${recentContext}`
+}
+
+function summarizeRecentMessages(messages: ChatMessage[]): string {
+  return messages
+    .filter((message) => typeof message.content === 'string' && message.content.trim().length > 0)
+    .slice(-6)
+    .map((message) => {
+      const content = String(message.content).replace(/\s+/g, ' ').trim()
+      return `[${message.role}] ${content.slice(0, 220)}`
+    })
+    .join('\n')
 }
 
 /**
@@ -304,15 +423,16 @@ async function executeToolCalls(
   const results: ChatMessage[] = []
 
   // 分类：只读 vs 写操作
-  const readOnlyCalls: { tc: ToolCall; tool: Tool | undefined }[] = []
-  const writeCalls: { tc: ToolCall; tool: Tool | undefined }[] = []
+  const readOnlyCalls: { tc: ToolCall; tool: Tool | undefined; input: Record<string, unknown> }[] = []
+  const writeCalls: { tc: ToolCall; tool: Tool | undefined; input: Record<string, unknown> }[] = []
 
   for (const tc of toolCalls) {
     const tool = toolMap.get(tc.function.name)
-    if (tool?.readOnly) {
-      readOnlyCalls.push({ tc, tool })
+    const input = parseToolInput(tc)
+    if (isToolConcurrencySafe(tool, input)) {
+      readOnlyCalls.push({ tc, tool, input })
     } else {
-      writeCalls.push({ tc, tool })
+      writeCalls.push({ tc, tool, input })
     }
   }
 
@@ -320,7 +440,7 @@ async function executeToolCalls(
   if (readOnlyCalls.length > 0) {
     const readResults = await Promise.all(
       readOnlyCalls.map((entry) =>
-        executeSingleTool(agent, entry.tc, entry.tool, signal, permissionGuard, autonomous),
+        executeSingleTool(agent, entry.tc, entry.tool, entry.input, signal, permissionGuard, autonomous),
       ),
     )
     for (const r of readResults) {
@@ -331,7 +451,7 @@ async function executeToolCalls(
 
   // 顺序执行写操作工具
   for (const entry of writeCalls) {
-    const r = await executeSingleTool(agent, entry.tc, entry.tool, signal, permissionGuard, autonomous)
+    const r = await executeSingleTool(agent, entry.tc, entry.tool, entry.input, signal, permissionGuard, autonomous)
     if (r.aborted) return { results, aborted: true }
     results.push(r.message)
   }
@@ -344,6 +464,7 @@ async function executeSingleTool(
   agent: Agent,
   tc: ToolCall,
   tool: Tool | undefined,
+  input: Record<string, unknown>,
   signal?: AbortSignal,
   permissionGuard?: PermissionGuard,
   autonomous?: boolean,
@@ -352,14 +473,45 @@ async function executeSingleTool(
     type: 'tool_call',
     agentId: agent.id,
     toolName: tc.function.name,
-    input: tc.function.arguments,
+    input,
   })
 
-  let input: Record<string, unknown>
-  try {
-    input = JSON.parse(tc.function.arguments)
-  } catch {
-    input = { raw: tc.function.arguments }
+  const context: ToolContext = {
+    cwd: process.cwd(),
+    agentId: agent.id,
+    agentName: agent.name,
+    onProgress: (msg) =>
+      agent.emit({ type: 'progress', agentId: agent.id, content: msg }),
+    signal,
+  }
+
+  if (tool?.validateInput) {
+    const validation = await tool.validateInput(input, context)
+    if (!validation.ok) {
+      const message = validation.message ?? `工具 ${tool.name} 输入校验失败`
+      reportProgressBlockForAgent(agent, message, [message])
+      return finishToolWithError(agent, tc, tool.name, message)
+    }
+  }
+
+  if (tool?.checkPermissions) {
+    const permission = await tool.checkPermissions(input, context)
+    if (!permission.allowed) {
+      const message = permission.message ?? `工具 ${tool.name} 权限检查失败`
+      reportProgressBlockForAgent(agent, message, [message])
+      if (permission.abort) {
+        return {
+          message: { role: 'tool', tool_call_id: tc.id, content: message },
+          aborted: true,
+        }
+      }
+      return finishToolWithError(agent, tc, tool.name, message)
+    }
+  }
+
+  const workTreeAccess = checkWorkTreeAccess(agent, tc.function.name, input)
+  if (!workTreeAccess.allowed) {
+    return finishToolWithError(agent, tc, tc.function.name, workTreeAccess.message)
   }
 
   // ---- 权限检查 ----
@@ -406,17 +558,10 @@ async function executeSingleTool(
       error: true,
     }
   } else {
-    const context: ToolContext = {
-      cwd: process.cwd(),
-      agentId: agent.id,
-      onProgress: (msg) =>
-        agent.emit({ type: 'progress', agentId: agent.id, content: msg }),
-      signal,
-    }
-
     try {
       result = await tool.call(input, context)
     } catch (err) {
+      reportProgressBlockForAgent(agent, `工具 ${tool.name} 执行失败: ${err instanceof Error ? err.message : String(err)}`)
       result = {
         output: `工具执行出错: ${err instanceof Error ? err.message : String(err)}`,
         error: true,
@@ -436,4 +581,233 @@ async function executeSingleTool(
     message: { role: 'tool', tool_call_id: tc.id, content: result.output },
     aborted: false,
   }
+}
+
+function parseToolInput(tc: ToolCall): Record<string, unknown> {
+  try {
+    return JSON.parse(tc.function.arguments)
+  } catch {
+    return { raw: tc.function.arguments }
+  }
+}
+
+function isToolConcurrencySafe(tool: Tool | undefined, input: Record<string, unknown>): boolean {
+  if (!tool) return false
+  if (tool.isConcurrencySafe) return tool.isConcurrencySafe(input)
+  return Boolean(tool.readOnly)
+}
+
+function finishToolWithError(
+  agent: Agent,
+  tc: ToolCall,
+  toolName: string,
+  output: string,
+): { message: ChatMessage; aborted: boolean } {
+  agent.emit({
+    type: 'tool_result',
+    agentId: agent.id,
+    toolName,
+    output,
+    error: true,
+  })
+  return {
+    message: { role: 'tool', tool_call_id: tc.id, content: output },
+    aborted: false,
+  }
+}
+
+function checkWorkTreeAccess(
+  agent: Agent,
+  toolName: string,
+  input: Record<string, unknown>,
+): { allowed: true } | { allowed: false; message: string } {
+  const binding = agent.runtimeBinding?.worktree
+  const access = binding?.toolAccess?.[toolName]
+  if (!binding || !access) return { allowed: true }
+
+  const workAreaId = typeof access.workAreaIdArg === 'string' && typeof input[access.workAreaIdArg] === 'string'
+    ? String(input[access.workAreaIdArg])
+    : access.workAreaId ?? binding.defaultWorkAreaId
+
+  if (!workAreaId) {
+    const message = `工具 ${toolName} 缺少 WorkArea 绑定`
+    reportProgressBlockForAgent(agent, message, [message])
+    return { allowed: false, message }
+  }
+
+  const resourceId = typeof access.resourceIdArg === 'string' && typeof input[access.resourceIdArg] === 'string'
+    ? String(input[access.resourceIdArg])
+    : undefined
+
+  const request = {
+    nodeId: binding.nodeId,
+    workAreaId,
+    capability: access.capability,
+    resourceId,
+  }
+  const decision = binding.kernel.checkAccess(request)
+  if (decision.allowed) return { allowed: true }
+
+  if (access.escalateOnDeny !== false) {
+    binding.kernel.reportAccessBlock({
+      nodeId: binding.nodeId,
+      request,
+      detail: access.detail ?? decision.reason,
+    })
+  }
+
+  return {
+    allowed: false,
+    message: decision.reason ?? `WorkTree 拒绝 ${toolName} 访问`,
+  }
+}
+
+function reportProgressBlockForAgent(agent: Agent, detail: string, blockers?: string[]): void {
+  const binding = agent.runtimeBinding?.worktree
+  if (!binding || binding.progressBlockOnToolError === false) return
+  binding.kernel.reportProgressBlock({
+    nodeId: binding.nodeId,
+    detail,
+    blockers: blockers ?? [detail],
+    context: {
+      agentId: agent.id,
+      agentName: agent.name,
+      providerDeploymentId: agent.runtimeBinding?.providerDeployment?.deploymentId,
+    },
+  })
+}
+
+function extractXmlToolCalls(
+  content: string,
+  toolMap: Map<string, Tool>,
+): { toolCalls: ToolCall[]; remainingContent: string } {
+  const toolCalls: ToolCall[] = []
+  const blockRanges: Array<[number, number]> = []
+  const blockRe = /<([a-zA-Z_][\w-]*)>([\s\S]*?)<\/\1>/g
+  let match: RegExpExecArray | null
+
+  while ((match = blockRe.exec(content)) !== null) {
+    const rawName = match[1]
+    const rawBody = match[2]
+    const normalizedName = resolveXmlToolName(rawName, rawBody, toolMap)
+    if (!normalizedName) continue
+
+    const input = buildXmlToolInput(rawName, normalizedName, rawBody)
+    toolCalls.push({
+      id: `xml-${toolCalls.length + 1}-${Date.now()}`,
+      type: 'function',
+      function: {
+        name: normalizedName,
+        arguments: JSON.stringify(input),
+      },
+    })
+    blockRanges.push([match.index, match.index + match[0].length])
+  }
+
+  if (toolCalls.length === 0) {
+    return { toolCalls, remainingContent: content }
+  }
+
+  const remainingParts: string[] = []
+  let cursor = 0
+  for (const [start, end] of blockRanges) {
+    if (start > cursor) remainingParts.push(content.slice(cursor, start))
+    cursor = end
+  }
+  if (cursor < content.length) remainingParts.push(content.slice(cursor))
+
+  return {
+    toolCalls,
+    remainingContent: remainingParts.join('').trim(),
+  }
+}
+
+function resolveXmlToolName(
+  rawName: string,
+  rawBody: string,
+  toolMap: Map<string, Tool>,
+): string | null {
+  const normalized = rawName.trim().toLowerCase().replace(/-/g, '_')
+  const mapped = XML_TOOL_NAME_ALIASES[normalized] ?? normalized
+
+  if (normalized === 'attempt_completion') {
+    return null
+  }
+
+  if (mapped === 'bash') {
+    return toolMap.has('bash') ? 'bash' : null
+  }
+
+  if (toolMap.has(mapped)) {
+    return mapped
+  }
+
+  if (toolMap.has(normalized)) {
+    return normalized
+  }
+
+  if (mapped === 'file_read' || mapped === 'file_write') {
+    return mapped
+  }
+
+  if (/^\s*</.test(rawBody)) {
+    return null
+  }
+
+  return toolMap.has(normalized) ? normalized : null
+}
+
+function buildXmlToolInput(
+  rawName: string,
+  toolName: string,
+  rawBody: string,
+): Record<string, unknown> {
+  const params = parseXmlParams(rawBody)
+
+  if (toolName === 'bash' && ['list_dir', 'list_directory'].includes(rawName.trim().toLowerCase())) {
+    return {
+      command: buildListDirectoryCommand(String(params.path ?? params.dir ?? params.directory ?? '.')),
+    }
+  }
+
+  if (Object.keys(params).length > 0) {
+    return params
+  }
+
+  if (toolName === 'bash') {
+    return { command: rawBody.trim() }
+  }
+
+  return { raw: rawBody.trim() }
+}
+
+function parseXmlParams(rawBody: string): Record<string, unknown> {
+  const params: Record<string, unknown> = {}
+  const paramRe = /<([a-zA-Z_][\w-]*)>([\s\S]*?)<\/\1>/g
+  let match: RegExpExecArray | null
+
+  while ((match = paramRe.exec(rawBody)) !== null) {
+    const key = match[1]
+    const value = match[2].trim()
+    params[key] = coerceXmlValue(value)
+  }
+
+  return params
+}
+
+function coerceXmlValue(value: string): unknown {
+  if (value === '') return ''
+  if (/^-?\d+$/.test(value)) return Number(value)
+  if (/^-?\d+\.\d+$/.test(value)) return Number(value)
+  if (value === 'true') return true
+  if (value === 'false') return false
+  return value
+}
+
+function buildListDirectoryCommand(path: string): string {
+  const safePath = JSON.stringify(path || '.')
+  if (process.platform === 'win32') {
+    return `Get-ChildItem -Force -LiteralPath ${safePath} | Select-Object Name, Mode, Length | Format-Table -AutoSize | Out-String`
+  }
+  return `ls -la ${safePath}`
 }

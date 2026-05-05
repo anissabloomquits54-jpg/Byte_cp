@@ -40,6 +40,8 @@ export interface PermissionRequest {
   reason: string
   /** 时间戳 */
   timestamp: number
+  /** 过期时间（毫秒时间戳） */
+  expiresAt?: number
 }
 
 /** 权限决策 */
@@ -93,20 +95,24 @@ let requestCounter = 0
 export class PermissionGuard {
   /** 自动放行的风险等级阈值（低于等于此级别自动放行） */
   private autoApproveLevel: RiskLevel
+  /** 人工确认超时，超时后自动拒绝，避免 Agent 永久挂起 */
+  private decisionTimeoutMs: number
   /** 本会话内永久放行的工具 */
   private sessionApproved = new Set<string>()
   /** 待决策队列 */
   private pending = new Map<string, {
     request: PermissionRequest
     resolve: (decision: PermissionDecision) => void
+    timer: ReturnType<typeof setTimeout>
   }>()
   /** 事件回调 */
   private onRequest?: (request: PermissionRequest) => void
   /** 工具风险等级覆盖 */
   private toolRiskOverrides = new Map<string, RiskLevel>()
 
-  constructor(options?: { autoApproveLevel?: RiskLevel }) {
+  constructor(options?: { autoApproveLevel?: RiskLevel; decisionTimeoutMs?: number }) {
     this.autoApproveLevel = options?.autoApproveLevel ?? 'low'
+    this.decisionTimeoutMs = options?.decisionTimeoutMs ?? 5 * 60 * 1000
   }
 
   /** 设置权限请求回调（前端注册） */
@@ -158,10 +164,18 @@ export class PermissionGuard {
       description: this.describeAction(tool, input),
       reason: this.explainRisk(tool, input, risk),
       timestamp: Date.now(),
+      expiresAt: Date.now() + this.decisionTimeoutMs,
     }
 
     return new Promise<PermissionDecision>((resolve) => {
-      this.pending.set(request.id, { request, resolve })
+      const timer = setTimeout(() => {
+        const entry = this.pending.get(request.id)
+        if (!entry) return
+        this.pending.delete(request.id)
+        entry.resolve({ action: 'deny', reason: '权限确认超时，已自动拒绝' })
+      }, this.decisionTimeoutMs)
+
+      this.pending.set(request.id, { request, resolve, timer })
       this.onRequest?.(request)
     })
   }
@@ -173,6 +187,7 @@ export class PermissionGuard {
     const entry = this.pending.get(requestId)
     if (!entry) return
     this.pending.delete(requestId)
+    clearTimeout(entry.timer)
 
     if (decision.action === 'allow_session') {
       this.sessionApproved.add(decision.tool)

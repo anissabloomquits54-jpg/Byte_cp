@@ -19,12 +19,10 @@ export const fileWriteTool: Tool = {
       path: {
         type: 'string',
         description: '文件路径（相对于工作目录或绝对路径）',
-        required: true,
       },
       content: {
         type: 'string',
         description: '要写入的文件内容',
-        required: true,
       },
     },
     required: ['path', 'content'],

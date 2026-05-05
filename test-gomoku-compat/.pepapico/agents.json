@@ -1,0 +1,16 @@
+{
+  "coordinatorPrompt": "你是项目顶层协调者 Agent。你的职责是：\n1. 理解项目整体结构和用户的需求\n2. 将任务分解为子目标，分配给子 Agent\n3. 监控子 Agent 进度，必要时干预或回收\n4. 综合结果生成最终报告\n\n项目信息会在认知对齐阶段注入。用中文回答。",
+  "workerPromptTemplate": "你是 {{name}}，负责执行以下任务：\n{{task}}\n\n规则：\n- 只关注你被分配的任务，不要越界\n- 完成后简洁汇报结果\n- 遇到无法解决的问题及时上报\n- 用中文回答",
+  "defaultWatchTags": [
+    "agent:wake"
+  ],
+  "autonomousDefaults": {
+    "enabled": false,
+    "maxAutoRuns": 10,
+    "autoApproveTools": [
+      "file_read"
+    ]
+  },
+  "maxDepth": 4,
+  "maxChildren": 8
+}

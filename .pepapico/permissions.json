@@ -1,0 +1,16 @@
+{
+  "autoApproveLevel": "low",
+  "globalDeniedTools": [],
+  "workerAllowedTools": "*",
+  "dangerousPatterns": [
+    "rm -rf",
+    "rmdir /s",
+    "del /f",
+    "git push --force",
+    "git reset --hard",
+    "DROP TABLE",
+    "DROP DATABASE",
+    "chmod 777",
+    "mkfs"
+  ]
+}

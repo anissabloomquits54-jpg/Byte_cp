@@ -5,12 +5,15 @@
 
 // ---- 工具输入 Schema（简化版 JSON Schema） ----
 
+import type { ToolDefinition } from '../provider/types.ts'
+
 export interface ToolParameter {
   type: 'string' | 'number' | 'boolean' | 'object' | 'array'
   description?: string
   required?: boolean
   enum?: string[]
   default?: unknown
+  additionalProperties?: ToolParameter
 }
 
 export interface ToolInputSchema {
@@ -37,10 +40,24 @@ export interface ToolContext {
   cwd: string
   /** 调用此工具的 Agent ID */
   agentId: string
+  /** 调用此工具的 Agent 名称 */
+  agentName?: string
   /** 发出进度回调 */
   onProgress?: (message: string) => void
   /** 中止信号 */
   signal?: AbortSignal
+}
+
+export interface ToolValidationResult {
+  ok: boolean
+  message?: string
+}
+
+export interface ToolPermissionResult {
+  allowed: boolean
+  message?: string
+  abort?: boolean
+  metadata?: Record<string, unknown>
 }
 
 // ---- 工具接口（照搬 cc 的 Tool 核心设计） ----
@@ -63,6 +80,15 @@ export interface Tool<TInput = Record<string, unknown>> {
 
   /** 执行工具 */
   call(input: TInput, context: ToolContext): Promise<ToolResult>
+
+  /** 输入校验 */
+  validateInput?(input: TInput, context: ToolContext): Promise<ToolValidationResult> | ToolValidationResult
+
+  /** 工具级权限检查 */
+  checkPermissions?(input: TInput, context: ToolContext): Promise<ToolPermissionResult> | ToolPermissionResult
+
+  /** 是否允许并发执行；未提供时退回到 readOnly */
+  isConcurrencySafe?(input: TInput): boolean
 
   /** 生成给模型看的 prompt 描述（可动态） */
   prompt?(): string
@@ -91,13 +117,13 @@ export function getToolsByTag(tag: string): Tool[] {
 /** 将 Tool[] 转换为 OpenAI function calling 格式的 ToolDefinition[] */
 export function toToolDefinitions(
   tools: Tool[],
-): { type: 'function'; function: { name: string; description: string; parameters: ToolInputSchema } }[] {
+): ToolDefinition[] {
   return tools.map((t) => ({
     type: 'function' as const,
     function: {
       name: t.name,
       description: t.prompt?.() ?? t.description,
-      parameters: t.inputSchema,
+      parameters: t.inputSchema as unknown as Record<string, unknown>,
     },
   }))
 }

@@ -7,7 +7,9 @@
 export { Agent } from './agent.ts'
 export type {
   AgentConfig,
+  AgentActorBinding,
   AgentRole,
+  AgentAuthorityBinding,
   AgentStatus,
   AgentEvent,
   AgentEventHandler,
@@ -16,7 +18,21 @@ export type {
   CompressedMemory,
   AutoTrigger,
   AutonomousConfig,
+  AgentRuntimeBinding,
+  ModelSelectionBinding,
+  ProviderDeploymentBinding,
+  WorkTreeAgentBinding,
+  WorkTreeToolAccessBinding,
 } from './agent.ts'
+export { formatAgentRuntimeBindingForPrompt } from './agent.ts'
+
+export { DriftGuard, DEFAULT_DRIFT_GUARD_CONFIG, normalizeDriftGuardConfig } from './drift-guard.ts'
+export type {
+  DriftGuardConfig,
+  DriftAssessment,
+  DriftGuardSnapshot,
+  DriftLabel,
+} from './drift-guard.ts'
 
 export { runAgentLoop, runChildrenParallel } from './agent-loop.ts'
 export type { AgentLoopOptions, AgentLoopResult } from './agent-loop.ts'
@@ -81,7 +97,14 @@ export type {
   RuntimeStatus,
 } from './agent-runtime.ts'
 
-export type { Tool, ToolResult, ToolContext, ToolInputSchema } from './tool.ts'
+export type {
+  Tool,
+  ToolResult,
+  ToolContext,
+  ToolInputSchema,
+  ToolValidationResult,
+  ToolPermissionResult,
+} from './tool.ts'
 export { registerTool, getTool, getAllTools, getToolsByTag, toToolDefinitions } from './tool.ts'
 
 export {

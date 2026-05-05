@@ -126,7 +126,7 @@ function TitleBar(props: { viewMode: ViewMode; agentId: string | null; isProcess
 }
 
 /** Agent 树节点（递归） */
-function AgentTreeNode(props: { node: AgentHierarchyNode; depth: number; selected: boolean }) {
+function AgentTreeNode(props: { node: AgentHierarchyNode; depth: number; selected: boolean }): React.ReactElement {
   const { node, depth, selected } = props
   const indent = '  '.repeat(depth)
   const connector = depth > 0 ? '├─ ' : ''
@@ -186,7 +186,7 @@ function AgentTreeView(props: { agents: AgentHierarchyNode[]; currentAgentId: st
 }
 
 /** 目标树节点（递归） */
-function GoalTreeNode(props: { node: GoalNode; depth: number }) {
+function GoalTreeNode(props: { node: GoalNode; depth: number }): React.ReactElement {
   const { node, depth } = props
   const indent = '  '.repeat(depth)
   const statusIcons: Record<string, string> = {

@@ -1,0 +1,29 @@
+{
+  "models": {
+    "openrouter-anthropic-claude-sonnet-4-5": {
+      "provider": "openrouter",
+      "name": "anthropic/claude-sonnet-4-5"
+    },
+    "deepseek-v4-pro": {
+      "provider": "deepseek",
+      "name": "deepseek-v4-pro",
+      "contextWindow": 1000000,
+      "reasoning": "high"
+    },
+    "deepseek-v4-flash": {
+      "provider": "deepseek",
+      "name": "deepseek-v4-flash",
+      "contextWindow": 1000000,
+      "reasoning": "medium"
+    }
+  },
+  "coordinator": {
+    "modelId": "deepseek-v4-pro"
+  },
+  "worker": {
+    "modelId": "deepseek-v4-pro"
+  },
+  "scanner": {
+    "modelId": "deepseek-v4-flash"
+  }
+}

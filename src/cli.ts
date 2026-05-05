@@ -20,7 +20,7 @@
 
 import * as readline from 'node:readline'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { basename, resolve } from 'node:path'
 
 import {
   ByteOS,
@@ -124,7 +124,10 @@ function handleAgentEvent(event: AgentEvent): void {
       process.stderr.write(c(C.gray, `  [${event.agentId.slice(0, 6)}] ${event.message}\n`))
       break
     case 'tool_call':
-      process.stderr.write(c(C.cyan, `  ⚡ ${event.toolName}`) + c(C.gray, `(${truncate(String(event.input), 60)})\n`))
+      process.stderr.write(
+        c(C.cyan, `  ⚡ ${event.toolName}${formatToolCallLabel(event.toolName, event.input)}`)
+        + c(C.gray, `(${truncate(String(event.input), 60)})\n`),
+      )
       break
     case 'tool_result':
       if (event.error) {
@@ -142,6 +145,28 @@ function handleAgentEvent(event: AgentEvent): void {
       process.stderr.write(c(C.magenta, `  ◆ 子 agent 完成: ${event.notification.agentName} — ${event.notification.status}\n`))
       break
   }
+}
+
+function parseToolEventInput(input: unknown): Record<string, unknown> | null {
+  if (input && typeof input === 'object') return input as Record<string, unknown>
+  if (typeof input === 'string') {
+    try {
+      const parsed = JSON.parse(input)
+      return parsed && typeof parsed === 'object' ? parsed as Record<string, unknown> : null
+    } catch {
+      return null
+    }
+  }
+  return null
+}
+
+function formatToolCallLabel(toolName: string, input: unknown): string {
+  if (toolName !== 'file_read' && toolName !== 'file_write') return ''
+  const parsed = parseToolEventInput(input)
+  const rawPath = typeof parsed?.path === 'string' ? parsed.path : ''
+  if (!rawPath) return ''
+  const fileName = basename(rawPath.replace(/[\\/]+$/, '')) || rawPath
+  return ` ${fileName}`
 }
 
 function truncate(s: string, n: number): string {
@@ -230,6 +255,7 @@ async function chat(input: string): Promise<void> {
     process.stdout.write(c(C.bold + C.blue, '\n  Byte') + c(C.gray, ' > '))
 
     let fullResponse = ''
+    let fullReasoning = ''
     let ttft: number | undefined
     const messages: ChatMessage[] = [
       { role: 'system', content: activeAgent.systemPrompt || 'You are a helpful assistant.' },
@@ -246,6 +272,9 @@ async function chat(input: string): Promise<void> {
           ttft = chunk.latencyMs
         }
         const delta = chunk.choices[0]?.delta
+        if (delta?.reasoning_content) {
+          fullReasoning += delta.reasoning_content
+        }
         if (delta?.content) {
           process.stdout.write(delta.content)
           fullResponse += delta.content
@@ -265,7 +294,11 @@ async function chat(input: string): Promise<void> {
         '\n\n',
     )
 
-    conversationHistory.push({ role: 'assistant', content: fullResponse })
+    conversationHistory.push({
+      role: 'assistant',
+      content: fullResponse,
+      reasoning_content: fullReasoning || undefined,
+    })
   } else {
     // 非流式
     try {

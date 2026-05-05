@@ -1,0 +1,300 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:;">
+    <title>Pepa Code Shell</title>
+    <link rel="stylesheet" href="./app.css">
+  </head>
+  <body>
+    <div class="desktop-frame">
+      <header class="app-menubar" aria-label="Application menu">
+        <div class="menu-left">
+          <div class="window-brand">
+            <span class="brand-dot">P</span>
+            <span>Pepa Code Shell</span>
+          </div>
+          <div class="menu-group">
+            <button class="menu-button" type="button" data-menu="projectMenu">项目</button>
+            <button class="menu-button" type="button" data-menu="viewMenu">查看</button>
+            <button class="menu-button" type="button" data-menu="terminalMenu">终端</button>
+            <button class="menu-button" type="button" data-menu="helpMenu">帮助</button>
+          </div>
+        </div>
+        <label class="global-search-wrap" aria-label="Global search">
+          <span class="search-glyph">⌕</span>
+          <input id="globalSearch" class="global-search" type="search" autocomplete="off" spellcheck="false" placeholder="搜索项目、WorkTree、对话">
+        </label>
+        <div class="menu-right">
+          <span class="status-pill compact" id="runtimeStatus">starting</span>
+          <button class="icon-button" id="openSettings" type="button" aria-label="Settings">⚙</button>
+        </div>
+
+        <div id="projectMenu" class="menu-popover" hidden>
+          <button id="newProject" type="button">新建本地项目</button>
+          <button id="openProject" type="button">打开本地项目</button>
+          <button id="saveProject" type="button">保存项目</button>
+          <button id="saveProjectAs" type="button">项目另存为</button>
+          <button id="joinExternalProject" type="button">加入外部项目</button>
+          <button id="refreshState" type="button">刷新状态</button>
+        </div>
+        <div id="viewMenu" class="menu-popover" hidden>
+          <button id="toggleTheme" type="button">切换明暗</button>
+          <button id="openAppearance" type="button">外观设置</button>
+        </div>
+        <div id="terminalMenu" class="menu-popover" hidden>
+          <button id="focusComposer" type="button">聚焦输入</button>
+          <button id="jumpBottom" type="button">跳到底部</button>
+        </div>
+        <div id="helpMenu" class="menu-popover" hidden>
+          <button id="runHelp" type="button">运行 /help</button>
+          <button id="openSettingsFromHelp" type="button">打开设置</button>
+        </div>
+      </header>
+
+      <div class="app-shell">
+        <aside class="side-panel navigator-panel" aria-label="WorkTree navigator">
+          <section class="account-card">
+            <div class="account-avatar" id="accountAvatar">P</div>
+            <div class="account-copy">
+              <div class="account-name" id="accountName">未登录</div>
+              <div class="account-email" id="accountEmail">本地账号</div>
+            </div>
+            <button class="icon-button subtle" id="sidebarSettings" type="button" aria-label="Settings">⚙</button>
+          </section>
+
+          <section class="navigator-section project-section">
+            <div class="section-title">项目</div>
+            <div class="project-name" id="projectName">Loading</div>
+            <div class="project-path" id="projectPath">-</div>
+            <div class="runtime-pills">
+              <span class="status-pill muted" id="modelStatus">model</span>
+              <span class="status-pill muted" id="nodeStatus">node</span>
+            </div>
+          </section>
+
+          <section class="navigator-section session-section">
+            <div class="section-row compact-row">
+              <div>
+                <div class="section-title">Sessions</div>
+                <div class="session-node-label" id="sessionNodeLabel">当前节点</div>
+              </div>
+              <button class="ghost-button small" id="newSession" type="button">New</button>
+            </div>
+            <div class="session-controls">
+              <select id="sessionSelect" aria-label="Node session"></select>
+              <button class="ghost-button small" id="archiveSession" type="button">存档</button>
+            </div>
+            <div class="session-actions">
+              <button class="ghost-button small" id="exportSession" type="button">导出 Session</button>
+              <button class="ghost-button small" id="exportNodeMemory" type="button">导出 Node</button>
+            </div>
+          </section>
+
+          <section class="navigator-section grow">
+            <div class="section-row">
+              <div class="section-title-row">
+                <div class="section-title">WorkTree</div>
+                <span class="mini-counter" id="worktreeCount">0</span>
+              </div>
+              <div class="segmented compact worktree-view-toggle" id="worktreeViewToggle" aria-label="WorkTree view">
+                <button type="button" data-worktree-view="explorer">Nodes</button>
+                <button type="button" data-worktree-view="graph">Tree</button>
+              </div>
+            </div>
+            <div id="worktreeList" class="worktree-list"></div>
+            <div id="worktreeDetail" class="worktree-detail">悬停树节点可查看详情</div>
+          </section>
+
+          <section class="navigator-section permission-section">
+            <div class="section-title">自身权限</div>
+            <div class="permission-node" id="permissionNode">-</div>
+            <div class="chip-row" id="permissionChips"></div>
+            <div class="permission-meta" id="permissionMeta">-</div>
+          </section>
+        </aside>
+
+        <div id="sidebarResizer" class="split-resizer vertical" role="separator" aria-orientation="vertical" aria-label="调整侧边栏宽度"></div>
+
+        <main class="workspace" aria-label="Conversation">
+          <section class="conversation-card">
+            <div class="conversation-toolbar">
+              <div>
+                <div id="selectedTurnLabel" class="selection-label">No turn selected</div>
+                <div id="searchResultLabel" class="search-result-label"></div>
+              </div>
+              <div id="selectionActions" class="selection-actions" hidden>
+                <button class="ghost-button" id="copySelection" type="button">Copy</button>
+                <button class="ghost-button" id="quoteSelection" type="button">Quote</button>
+              </div>
+            </div>
+            <div id="conversation" class="conversation" tabindex="0" aria-live="polite"></div>
+          </section>
+
+          <div id="composerResizer" class="split-resizer horizontal" role="separator" aria-orientation="horizontal" aria-label="调整输入区高度"></div>
+
+          <section id="composerCard" class="composer-card" aria-label="Input">
+            <div class="composer-toolbar">
+              <div class="composer-left-cluster">
+                <div class="segmented" id="modeSegment" aria-label="Mode">
+                  <button type="button" data-mode="agent">Agent</button>
+                  <button type="button" data-mode="ask">Ask</button>
+                  <button type="button" data-mode="plan">Plan</button>
+                </div>
+                <div class="runtime-context" aria-label="Current node and model">
+                  <button id="currentNodeChip" class="runtime-context-chip node-chip" type="button">node</button>
+                  <button id="currentModelChip" class="runtime-context-chip model-chip" type="button">model</button>
+                </div>
+              </div>
+              <div class="segmented compact" id="thinkingSegment" aria-label="Thinking">
+                <button type="button" data-thinking="off">Off</button>
+                <button type="button" data-thinking="low">Low</button>
+                <button type="button" data-thinking="medium">Med</button>
+                <button type="button" data-thinking="high">High</button>
+                <button type="button" data-thinking="xhigh">XHigh</button>
+              </div>
+            </div>
+            <div id="inputWrap" class="input-wrap">
+              <textarea id="promptInput" rows="1" spellcheck="false" autocomplete="off" placeholder="Message Pepa or type /"></textarea>
+              <div id="completionPanel" class="completion-panel" hidden></div>
+              <div id="dropHint" class="drop-hint" hidden>松开即可把文件作为附件加入下一轮对话</div>
+            </div>
+            <div id="attachmentPanel" class="attachment-panel" hidden>
+              <div class="attachment-panel-header">
+                <div id="attachmentCount" class="attachment-count">附件 0</div>
+                <button id="clearAttachments" class="ghost-button small" type="button">清空附件</button>
+              </div>
+              <div id="attachmentList" class="attachment-list"></div>
+            </div>
+            <div class="composer-footer">
+              <div class="composer-footer-left">
+                <button id="addAttachment" class="icon-button subtle" type="button" aria-label="Add attachment">+</button>
+                <button id="cancelFork" class="ghost-button small" type="button" hidden>取消 Fork</button>
+                <div id="inputMeta" class="input-meta">Ready</div>
+              </div>
+              <button id="sendButton" class="send-button" type="button">Send</button>
+            </div>
+          </section>
+        </main>
+      </div>
+    </div>
+
+    <div id="contextMenu" class="context-menu" hidden>
+      <button type="button" data-action="copy">Copy</button>
+      <button type="button" data-action="quote">Quote</button>
+      <button type="button" data-action="rerun">Run Again</button>
+    </div>
+
+    <div id="settingsModal" class="modal-backdrop" hidden>
+      <section class="settings-panel" role="dialog" aria-modal="true" aria-label="Settings">
+        <header class="settings-header">
+          <div>
+            <div class="settings-title">设置</div>
+            <div class="settings-subtitle" id="settingsSubtitle">本地项目与账户</div>
+          </div>
+          <button class="icon-button" id="closeSettings" type="button" aria-label="Close">×</button>
+        </header>
+        <div class="settings-body">
+          <nav class="settings-tabs" aria-label="Settings sections">
+            <button type="button" class="active" data-settings-tab="providers">Providers</button>
+            <button type="button" data-settings-tab="models">Models</button>
+            <button type="button" data-settings-tab="account">Account</button>
+            <button type="button" data-settings-tab="appearance">Appearance</button>
+          </nav>
+
+          <section class="settings-pane active" data-settings-pane="providers">
+            <div class="pane-header">
+              <div>
+                <div class="pane-title">Providers</div>
+                <div class="pane-hint">当前项目 .pepapico/providers.json</div>
+              </div>
+              <button class="send-button small" id="saveProviders" type="button">Save</button>
+            </div>
+            <textarea id="providersEditor" class="json-editor" spellcheck="false"></textarea>
+          </section>
+
+          <section class="settings-pane" data-settings-pane="models">
+            <div class="pane-header">
+              <div>
+                <div class="pane-title">Models</div>
+                <div class="pane-hint">当前项目 .pepapico/models.json</div>
+              </div>
+              <button class="send-button small" id="saveModels" type="button">Save</button>
+            </div>
+            <textarea id="modelsEditor" class="json-editor" spellcheck="false"></textarea>
+          </section>
+
+          <section class="settings-pane" data-settings-pane="account">
+            <div class="account-settings-grid">
+              <div class="settings-card">
+                <div class="pane-title">当前账号</div>
+                <div id="settingsAccountSummary" class="account-summary">-</div>
+                <button class="ghost-button" id="logoutAccount" type="button" hidden>Logout</button>
+              </div>
+              <form id="loginForm" class="settings-card">
+                <div class="pane-title">添加账号</div>
+                <input name="email" type="email" placeholder="email" autocomplete="username">
+                <input name="password" type="password" placeholder="password" autocomplete="current-password">
+                <button class="send-button small" type="submit">添加</button>
+              </form>
+              <form id="registerForm" class="settings-card">
+                <div class="pane-title">注册账号</div>
+                <input name="displayName" type="text" placeholder="display name" autocomplete="nickname">
+                <input name="email" type="email" placeholder="email" autocomplete="username">
+                <input name="password" type="password" placeholder="password" autocomplete="new-password">
+                <input name="confirmPassword" type="password" placeholder="confirm password" autocomplete="new-password">
+                <button class="send-button small" type="submit">注册</button>
+              </form>
+            </div>
+            <div class="settings-card account-list-card">
+              <div class="pane-title">已保存账号</div>
+              <div id="accountList" class="account-list"></div>
+            </div>
+          </section>
+
+          <section class="settings-pane" data-settings-pane="appearance">
+            <div class="pane-header">
+              <div>
+                <div class="pane-title">Appearance</div>
+                <div class="pane-hint">当前项目 .pepapico/appearance.json</div>
+              </div>
+              <button class="send-button small" id="saveAppearance" type="button">Save</button>
+            </div>
+            <div class="appearance-pane-layout">
+              <div class="appearance-grid">
+                <label>明暗
+                  <select id="themeMode">
+                    <option value="light">Light</option>
+                    <option value="dark">Dark</option>
+                  </select>
+                </label>
+                <label>主题色
+                  <input id="accentColor" type="color" value="#e94f97">
+                </label>
+                <label>界面字体
+                  <input id="uiFont" type="text" placeholder="Inter, Segoe UI, sans-serif">
+                </label>
+                <label>终端字体
+                  <input id="monoFont" type="text" placeholder="Consolas, ui-monospace">
+                </label>
+                <label>界面字号
+                  <input id="baseFontSize" type="number" min="11" max="18" step="1">
+                </label>
+                <label>会话字号
+                  <input id="terminalFontSize" type="number" min="11" max="18" step="1">
+                </label>
+              </div>
+              <textarea id="appearanceEditor" class="json-editor" spellcheck="false"></textarea>
+            </div>
+          </section>
+        </div>
+        <footer class="settings-footer">
+          <div id="settingsMessage" class="settings-message"></div>
+        </footer>
+      </section>
+    </div>
+
+    <script src="./app.js"></script>
+  </body>
+</html>

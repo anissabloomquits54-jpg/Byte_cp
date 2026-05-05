@@ -6,8 +6,15 @@
   "scripts": {
     "build": "tsc",
     "cli": "node --experimental-strip-types src/cli.ts",
+    "dict": "node --experimental-strip-types src/command-dictionary.ts",
+    "demo:auth": "node --experimental-strip-types src/demo-auth-cli.ts",
+    "gui": "node --experimental-strip-types src/pepa-gui.ts",
+    "ui": "node --experimental-strip-types src/pepa-ui.ts",
     "tui": "node --experimental-strip-types src/tui-entry.ts",
-    "test:provider": "node --experimental-strip-types src/test-provider.ts"
+    "pico": "node --experimental-strip-types src/pepapico.ts",
+    "pepacoo": "node --experimental-strip-types src/pepacoo.ts",
+    "test:provider": "node --experimental-strip-types src/test-provider.ts",
+    "example:explore": "node --experimental-strip-types examples/project-explorer.ts"
   },
   "engines": {
     "node": ">=22.6.0"
@@ -21,6 +28,9 @@
     "undici": "^8.1.0"
   },
   "devDependencies": {
-    "@types/react": "^19.2.14"
+    "@types/node": "^25.6.0",
+    "@types/react": "^19.2.14",
+    "electron": "^41.5.0",
+    "typescript": "^6.0.3"
   }
 }

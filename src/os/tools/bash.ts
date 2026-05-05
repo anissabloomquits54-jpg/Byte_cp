@@ -6,6 +6,16 @@
 import { execFile } from 'node:child_process'
 import type { Tool, ToolResult, ToolContext } from '../tool.ts'
 
+function normalizeWindowsCommand(command: string): string {
+  const trimmed = command.trim()
+  if (trimmed === 'ls' || trimmed === 'dir') return 'Get-ChildItem'
+  if (trimmed === 'ls -la' || trimmed === 'ls -al' || trimmed === 'ls -lah' || trimmed === 'ls -ahl') {
+    return 'Get-ChildItem -Force'
+  }
+  if (trimmed === 'pwd') return 'Get-Location'
+  return command
+}
+
 export const bashTool: Tool = {
   name: 'bash',
   description:
@@ -19,7 +29,6 @@ export const bashTool: Tool = {
       command: {
         type: 'string',
         description: '要执行的 shell 命令',
-        required: true,
       },
       cwd: {
         type: 'string',
@@ -33,8 +42,16 @@ export const bashTool: Tool = {
     required: ['command'],
   },
 
+  prompt() {
+    if (process.platform === 'win32') {
+      return '执行 PowerShell 命令。当前不是 bash 环境。优先使用 PowerShell 语法，例如目录列表用 Get-ChildItem 或 dir，当前目录用 Get-Location；不要默认使用 ls -la、grep、cat 这类 Unix 参数组合。'
+    }
+    return '执行 shell 命令。Linux/macOS 下使用 bash，优先输出可直接复制执行的单行命令。'
+  },
+
   async call(input: Record<string, unknown>, context: ToolContext): Promise<ToolResult> {
-    const command = input.command as string
+    const rawCommand = input.command as string
+    const command = process.platform === 'win32' ? normalizeWindowsCommand(rawCommand) : rawCommand
     if (!command || typeof command !== 'string') {
       return { output: '错误：command 参数是必需的', error: true }
     }

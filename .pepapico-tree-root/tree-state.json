@@ -1,0 +1,411 @@
+{
+  "version": "0.1.0",
+  "id": "worktree-1777894133271-3",
+  "projectId": "D:\\Users\\hobbibean\\Documents\\micro\\mixed\\Byte_cp",
+  "name": "Byte_cp",
+  "status": "active",
+  "rootServer": {
+    "id": "root-server-1777894133271-1",
+    "name": "local-root-server",
+    "mode": "local"
+  },
+  "rootNodeId": "work-root-1777894133271-2",
+  "nodes": {
+    "work-root-1777894133271-2": {
+      "id": "work-root-1777894133271-2",
+      "name": "Byte_cp-tree-root",
+      "parentId": null,
+      "childrenIds": [
+        "work-node-001",
+        "work-node-1777988077973-1"
+      ],
+      "areaAgentId": "work-root-1777894133271-2",
+      "grant": {
+        "workAreaIds": [
+          "work-area-1777894133275-5"
+        ],
+        "capabilities": [
+          "approve",
+          "create-task",
+          "delegate",
+          "index",
+          "intervene",
+          "push-card",
+          "read",
+          "schedule",
+          "summarize",
+          "write"
+        ],
+        "delegateScopes": [
+          "work-area-1777894133275-5"
+        ]
+      },
+      "goal": "托管项目 Byte_cp",
+      "progress": {
+        "status": "blocked",
+        "percent": 0,
+        "summary": "工作树已创建",
+        "blockers": [
+          "模型执行失败: [deepseek] API error 400: {\"error\":{\"message\":\"messages.1:`tool_use` ids were found without `tool_result` blocks immediately after: call_01_CTcheIfftu5FQean3iPF2639. Each `tool_use` block must have a corresponding `tool_result` block in the next message.\",\"type\":\"invalid_request_error\",\"param\":null,\"code\":\"invalid_request_error\"}}"
+        ],
+        "updatedAt": "2026-05-05T14:28:00.167Z",
+        "aggregate": {
+          "totalChildren": 2,
+          "completedChildren": 0,
+          "blockedChildren": 0,
+          "activeChildren": 0,
+          "aggregatePercent": 0
+        }
+      },
+      "duties": {
+        "management": true,
+        "reporting": true,
+        "distribution": true,
+        "supervised": true
+      },
+      "supervisors": [],
+      "createdAt": "2026-05-04T11:28:53.271Z",
+      "updatedAt": "2026-05-05T14:28:00.167Z"
+    },
+    "work-node-001": {
+      "id": "work-node-001",
+      "name": "project-explorer",
+      "parentId": "work-root-1777894133271-2",
+      "childrenIds": [
+        "work-node-1777991280167-3"
+      ],
+      "areaAgentId": "work-node-001-agent",
+      "grant": {
+        "workAreaIds": [
+          "work-area-1777894133275-5"
+        ],
+        "capabilities": [
+          "create-task",
+          "delegate",
+          "index",
+          "read",
+          "summarize",
+          "write"
+        ],
+        "delegateScopes": [
+          "work-area-1777894133275-5"
+        ]
+      },
+      "goal": "探索并索引项目 Byte_cp 的完整代码结构，生成项目导航报告",
+      "progress": {
+        "status": "pending",
+        "percent": 0,
+        "summary": "等待启动",
+        "blockers": [],
+        "updatedAt": "2026-05-05T14:28:00.167Z",
+        "aggregate": {
+          "totalChildren": 1,
+          "completedChildren": 0,
+          "blockedChildren": 0,
+          "activeChildren": 0,
+          "aggregatePercent": 0
+        }
+      },
+      "duties": {
+        "management": false,
+        "reporting": true,
+        "distribution": false,
+        "supervised": true
+      },
+      "supervisors": [],
+      "createdAt": "2026-05-04T13:37:00.000Z",
+      "updatedAt": "2026-05-05T14:28:00.167Z"
+    },
+    "work-node-1777988077973-1": {
+      "id": "work-node-1777988077973-1",
+      "name": "aaa",
+      "parentId": "work-root-1777894133271-2",
+      "childrenIds": [],
+      "areaAgentId": "aaaagent",
+      "grant": {
+        "workAreaIds": [
+          "work-area-1777894133275-5"
+        ],
+        "capabilities": [
+          "approve",
+          "create-task",
+          "delegate",
+          "index",
+          "intervene",
+          "push-card",
+          "read",
+          "schedule",
+          "summarize",
+          "write"
+        ],
+        "delegateScopes": [
+          "work-area-1777894133275-5"
+        ]
+      },
+      "goal": "[--agent aab] [--model ]",
+      "progress": {
+        "status": "pending",
+        "percent": 0,
+        "summary": "等待启动",
+        "blockers": [],
+        "updatedAt": "2026-05-05T13:34:37.973Z"
+      },
+      "duties": {
+        "management": true,
+        "reporting": true,
+        "distribution": true,
+        "supervised": true
+      },
+      "supervisors": [],
+      "metadata": {
+        "origin": "cli-node-create",
+        "parentAgentId": "agent-1",
+        "parentNodeId": "work-root-1777894133271-2",
+        "requestedBy": "@local-root-client",
+        "goalNodeId": "goal-agent-2",
+        "agentId": "agent-2",
+        "agentName": "aaa-agent"
+      },
+      "createdAt": "2026-05-05T13:34:37.973Z",
+      "updatedAt": "2026-05-05T13:34:37.973Z"
+    },
+    "work-node-1777991280167-3": {
+      "id": "work-node-1777991280167-3",
+      "name": "aab",
+      "parentId": "work-node-001",
+      "childrenIds": [],
+      "areaAgentId": "aab",
+      "grant": {
+        "workAreaIds": [
+          "work-area-1777894133275-5"
+        ],
+        "capabilities": [
+          "create-task",
+          "delegate",
+          "index",
+          "read",
+          "summarize",
+          "write"
+        ],
+        "delegateScopes": [
+          "work-area-1777894133275-5"
+        ]
+      },
+      "goal": "独立子任务处理节点",
+      "progress": {
+        "status": "pending",
+        "percent": 0,
+        "summary": "等待启动",
+        "blockers": [],
+        "updatedAt": "2026-05-05T14:28:00.167Z"
+      },
+      "duties": {
+        "management": true,
+        "reporting": true,
+        "distribution": true,
+        "supervised": true
+      },
+      "supervisors": [],
+      "metadata": {
+        "origin": "cli-node-create",
+        "parentAgentId": "agent-1",
+        "parentNodeId": "work-node-001",
+        "requestedBy": "7568b2c4-2849-4b37-acf5-04680160ce54",
+        "goalNodeId": "goal-agent-3",
+        "agentId": "agent-3",
+        "agentName": "aab"
+      },
+      "createdAt": "2026-05-05T14:28:00.167Z",
+      "updatedAt": "2026-05-05T14:28:00.167Z"
+    }
+  },
+  "areas": {
+    "work-area-1777894133275-5": {
+      "id": "work-area-1777894133275-5",
+      "name": "Byte_cp-workspace",
+      "resources": [
+        {
+          "type": "local-file",
+          "title": "Byte_cp",
+          "uri": "D:\\Users\\hobbibean\\Documents\\micro\\mixed\\Byte_cp",
+          "metadata": {
+            "scope": "project-root"
+          },
+          "id": "work-resource-1777894133275-6"
+        }
+      ],
+      "ownerNodeId": "work-root-1777894133271-2",
+      "goal": "项目工作目录 D:\\Users\\hobbibean\\Documents\\micro\\mixed\\Byte_cp",
+      "progress": {
+        "status": "pending",
+        "percent": 0,
+        "summary": "工作区已登记",
+        "blockers": [],
+        "updatedAt": "2026-05-04T11:28:53.275Z"
+      },
+      "evidencePolicy": {
+        "requireCitation": true
+      },
+      "metadata": {
+        "kind": "project-root-workspace"
+      },
+      "createdAt": "2026-05-04T11:28:53.275Z",
+      "updatedAt": "2026-05-04T11:28:53.275Z"
+    }
+  },
+  "providers": {
+    "api-provider-1777894133276-8": {
+      "id": "api-provider-1777894133276-8",
+      "ownerNodeId": "work-root-1777894133271-2",
+      "name": "openrouter",
+      "providerKey": "openrouter",
+      "providerType": "openrouter",
+      "source": "workspace-config",
+      "defaultModel": "anthropic/claude-sonnet-4-5",
+      "status": "active",
+      "metadata": {
+        "configuredDefault": true
+      },
+      "createdAt": "2026-05-04T11:28:53.276Z",
+      "updatedAt": "2026-05-04T11:28:53.276Z"
+    },
+    "api-provider-1777900798455-1": {
+      "id": "api-provider-1777900798455-1",
+      "ownerNodeId": "work-root-1777894133271-2",
+      "name": "deepseek",
+      "providerKey": "deepseek",
+      "providerType": "anthropic-compatible",
+      "source": "workspace-config",
+      "baseUrl": "https://api.deepseek.com/anthropic",
+      "defaultModel": "deepseek-v4-pro",
+      "status": "active",
+      "metadata": {
+        "configuredDefault": true
+      },
+      "createdAt": "2026-05-04T13:19:58.455Z",
+      "updatedAt": "2026-05-04T13:19:58.455Z"
+    },
+    "api-provider-1777988077974-3": {
+      "id": "api-provider-1777988077974-3",
+      "ownerNodeId": "work-node-1777988077973-1",
+      "name": "deepseek",
+      "providerKey": "deepseek",
+      "providerType": "anthropic-compatible",
+      "source": "workspace-config",
+      "baseUrl": "https://api.deepseek.com/anthropic",
+      "defaultModel": "deepseek-v4-pro",
+      "status": "active",
+      "metadata": {
+        "configuredDefault": true
+      },
+      "createdAt": "2026-05-05T13:34:37.974Z",
+      "updatedAt": "2026-05-05T13:34:37.974Z"
+    },
+    "api-provider-1777991280168-5": {
+      "id": "api-provider-1777991280168-5",
+      "ownerNodeId": "work-node-1777991280167-3",
+      "name": "deepseek",
+      "providerKey": "deepseek",
+      "providerType": "anthropic-compatible",
+      "source": "workspace-config",
+      "baseUrl": "https://api.deepseek.com/anthropic",
+      "defaultModel": "deepseek-v4-flash",
+      "status": "active",
+      "metadata": {
+        "configuredDefault": true
+      },
+      "createdAt": "2026-05-05T14:28:00.168Z",
+      "updatedAt": "2026-05-05T14:28:00.168Z"
+    }
+  },
+  "reports": {},
+  "escalations": {},
+  "clientSessions": {},
+  "pendingInterventions": {},
+  "events": [
+    {
+      "id": "worktree-event-1777894133271-4",
+      "type": "tree_created",
+      "at": "2026-05-04T11:28:53.271Z",
+      "nodeId": "work-root-1777894133271-2",
+      "data": {
+        "projectId": "D:\\Users\\hobbibean\\Documents\\micro\\mixed\\Byte_cp"
+      }
+    },
+    {
+      "id": "worktree-event-1777894133275-7",
+      "type": "area_created",
+      "at": "2026-05-04T11:28:53.275Z",
+      "nodeId": "work-root-1777894133271-2",
+      "areaId": "work-area-1777894133275-5"
+    },
+    {
+      "id": "worktree-event-1777894133276-9",
+      "type": "provider_deployed",
+      "at": "2026-05-04T11:28:53.276Z",
+      "nodeId": "work-root-1777894133271-2",
+      "data": {
+        "providerId": "api-provider-1777894133276-8",
+        "providerKey": "openrouter",
+        "providerType": "openrouter"
+      }
+    },
+    {
+      "id": "worktree-event-001",
+      "type": "node_delegated",
+      "at": "2026-05-04T13:37:00.000Z",
+      "nodeId": "work-node-001",
+      "parentNodeId": "work-root-1777894133271-2"
+    },
+    {
+      "id": "worktree-event-1777988077973-2",
+      "type": "node_delegated",
+      "at": "2026-05-05T13:34:37.973Z",
+      "nodeId": "work-node-1777988077973-1",
+      "parentNodeId": "work-root-1777894133271-2"
+    },
+    {
+      "id": "worktree-event-1777988077974-4",
+      "type": "provider_deployed",
+      "at": "2026-05-05T13:34:37.974Z",
+      "nodeId": "work-node-1777988077973-1",
+      "data": {
+        "providerId": "api-provider-1777988077974-3",
+        "providerKey": "deepseek",
+        "providerType": "anthropic-compatible"
+      }
+    },
+    {
+      "id": "worktree-event-1777991275034-2",
+      "type": "directive_applied",
+      "at": "2026-05-05T14:27:55.034Z",
+      "nodeId": "work-node-001",
+      "parentNodeId": "work-root-1777894133271-2",
+      "data": {
+        "directiveType": "update-grant"
+      }
+    },
+    {
+      "id": "worktree-event-1777991280167-4",
+      "type": "node_delegated",
+      "at": "2026-05-05T14:28:00.167Z",
+      "nodeId": "work-node-1777991280167-3",
+      "parentNodeId": "work-node-001"
+    },
+    {
+      "id": "worktree-event-1777991280168-6",
+      "type": "provider_deployed",
+      "at": "2026-05-05T14:28:00.168Z",
+      "nodeId": "work-node-1777991280167-3",
+      "data": {
+        "providerId": "api-provider-1777991280168-5",
+        "providerKey": "deepseek",
+        "providerType": "anthropic-compatible"
+      }
+    }
+  ],
+  "createdAt": "2026-05-04T11:28:53.271Z",
+  "updatedAt": "2026-05-05T14:28:00.168Z",
+  "portalLinks": {},
+  "portalMessages": {}
+}

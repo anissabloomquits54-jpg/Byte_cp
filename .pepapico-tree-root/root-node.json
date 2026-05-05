@@ -1,0 +1,56 @@
+{
+  "id": "work-root-1777894133271-2",
+  "name": "Byte_cp-tree-root",
+  "parentId": null,
+  "childrenIds": [
+    "work-node-001",
+    "work-node-1777988077973-1"
+  ],
+  "areaAgentId": "work-root-1777894133271-2",
+  "grant": {
+    "workAreaIds": [
+      "work-area-1777894133275-5"
+    ],
+    "capabilities": [
+      "approve",
+      "create-task",
+      "delegate",
+      "index",
+      "intervene",
+      "push-card",
+      "read",
+      "schedule",
+      "summarize",
+      "write"
+    ],
+    "delegateScopes": [
+      "work-area-1777894133275-5"
+    ]
+  },
+  "goal": "托管项目 Byte_cp",
+  "progress": {
+    "status": "blocked",
+    "percent": 0,
+    "summary": "工作树已创建",
+    "blockers": [
+      "模型执行失败: [deepseek] API error 400: {\"error\":{\"message\":\"messages.1:`tool_use` ids were found without `tool_result` blocks immediately after: call_01_CTcheIfftu5FQean3iPF2639. Each `tool_use` block must have a corresponding `tool_result` block in the next message.\",\"type\":\"invalid_request_error\",\"param\":null,\"code\":\"invalid_request_error\"}}"
+    ],
+    "updatedAt": "2026-05-05T14:28:00.167Z",
+    "aggregate": {
+      "totalChildren": 2,
+      "completedChildren": 0,
+      "blockedChildren": 0,
+      "activeChildren": 0,
+      "aggregatePercent": 0
+    }
+  },
+  "duties": {
+    "management": true,
+    "reporting": true,
+    "distribution": true,
+    "supervised": true
+  },
+  "supervisors": [],
+  "createdAt": "2026-05-04T11:28:53.271Z",
+  "updatedAt": "2026-05-05T14:28:00.167Z"
+}
