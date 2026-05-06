@@ -132,4 +132,5 @@
 
 - [Claude Code 架构解析](./reference/cc/agent-architecture.md)
 - [Claude Code 源码结构](./reference/cc/source-structure.md)
+- [独立 Root Service / Server Manager 最小改造方案](./root-service-manager-plan.md)
 - Provider 层实现：`src/provider/`

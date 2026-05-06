@@ -322,6 +322,19 @@ root-office-agent
 
 每个节点都有自己的工作区域、权限、目标、进度、报告频率和可监督用户。
 
+但如果只停在“节点拆分”，后续 Demo 很容易退化成多个松散 Agent。OpenClaw 赛题真正需要的是：
+
+- 每个节点的任务边界能被父节点和下游节点共同校验。
+- 每个节点的注意点能被持续上浮，而不是埋在长文摘要里。
+- 决议、约束、风险、Todo、负责人、分发结果和评测指标，能进入同一张知识图谱。
+
+因此建议把 WorkTree 的节点编排固定成“两层契约”：
+
+- WorkNode.metadata.alignmentContract：节点任务对齐与注意点契约。
+- root / refine 节点 metadata.knowledgeGraph：全树知识图谱快照。
+
+详细拆分见：`docs/openclaw-node-alignment.md`
+
 ## 7. 交付物对照
 
 ### 场景定义文档
@@ -369,6 +382,7 @@ root-office-agent
 src/worktree/
   work-tree.ts          工作树与节点模型
   work-area.ts          抽象工作区域与资源列表
+  alignment.ts          节点任务对齐契约与注意点/图谱 metadata helper
   runtime-binding.ts    WorkNode / WorkArea 与单节点 runtime 的绑定层
   capability.ts         权限/能力继承与裁决
   progress.ts           目标与进度状态

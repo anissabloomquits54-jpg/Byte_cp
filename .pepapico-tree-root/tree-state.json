@@ -17,7 +17,8 @@
       "parentId": null,
       "childrenIds": [
         "work-node-001",
-        "work-node-1777988077973-1"
+        "work-node-1777988077973-1",
+        "work-node-1778056698595-1"
       ],
       "areaAgentId": "work-root-1777894133271-2",
       "grant": {
@@ -25,16 +26,20 @@
           "work-area-1777894133275-5"
         ],
         "capabilities": [
-          "approve",
-          "create-task",
-          "delegate",
-          "index",
-          "intervene",
-          "push-card",
           "read",
-          "schedule",
           "summarize",
-          "write"
+          "index",
+          "write",
+          "create-task",
+          "create-agent",
+          "push-card",
+          "schedule",
+          "delegate",
+          "approve",
+          "intervene",
+          "select-model",
+          "edit-providers",
+          "edit-models"
         ],
         "delegateScopes": [
           "work-area-1777894133275-5"
@@ -42,18 +47,18 @@
       },
       "goal": "托管项目 Byte_cp",
       "progress": {
-        "status": "blocked",
+        "status": "active",
         "percent": 0,
         "summary": "工作树已创建",
         "blockers": [
-          "模型执行失败: [deepseek] API error 400: {\"error\":{\"message\":\"messages.1:`tool_use` ids were found without `tool_result` blocks immediately after: call_01_CTcheIfftu5FQean3iPF2639. Each `tool_use` block must have a corresponding `tool_result` block in the next message.\",\"type\":\"invalid_request_error\",\"param\":null,\"code\":\"invalid_request_error\"}}"
+          "模型执行失败: fetch failed"
         ],
-        "updatedAt": "2026-05-05T14:28:00.167Z",
+        "updatedAt": "2026-05-06T10:40:03.966Z",
         "aggregate": {
-          "totalChildren": 2,
+          "totalChildren": 3,
           "completedChildren": 0,
           "blockedChildren": 0,
-          "activeChildren": 0,
+          "activeChildren": 1,
           "aggregatePercent": 0
         }
       },
@@ -65,7 +70,274 @@
       },
       "supervisors": [],
       "createdAt": "2026-05-04T11:28:53.271Z",
-      "updatedAt": "2026-05-05T14:28:00.167Z"
+      "updatedAt": "2026-05-06T10:40:03.966Z",
+      "metadata": {
+        "agentPermissionPolicy": {
+          "deniedTools": [
+            "bash",
+            "file_write"
+          ],
+          "canCreateChild": false,
+          "approvalPolicy": "inherit"
+        },
+        "kind": "portal-node",
+        "portalLinkId": "portal-link-1778022752600-3",
+        "portalVisibility": "black-box",
+        "portalRole": "parallel",
+        "portal": {
+          "enabled": true,
+          "handshakeId": "portal-95bdab6e-0db4-4174-b13b-811ba47bd5f6",
+          "mailboxSize": 100,
+          "localRole": "parallel",
+          "linkId": "portal-link-1778022752600-3",
+          "status": "pending-handshake"
+        },
+        "knowledgeGraph": {
+          "version": "0.1.0",
+          "scenario": "托管项目 Byte_cp",
+          "nodes": [
+            {
+              "id": "sync:objective:work-root-1777894133271-2",
+              "kind": "objective",
+              "title": "托管项目 Byte_cp",
+              "summary": "工作树已创建",
+              "status": "blocked",
+              "sourceNodeId": "work-root-1777894133271-2",
+              "tags": [
+                "worktree-node",
+                "objective",
+                "Byte_cp-tree-root"
+              ],
+              "metadata": {
+                "generatedBy": "alignment-sync",
+                "sourceNodeId": "work-root-1777894133271-2",
+                "kind": "objective"
+              }
+            },
+            {
+              "id": "sync:task:work-root-1777894133271-2",
+              "kind": "task",
+              "title": "Byte_cp-tree-root 执行项",
+              "summary": "工作树已创建",
+              "status": "blocked",
+              "sourceNodeId": "work-root-1777894133271-2",
+              "tags": [
+                "worktree-node",
+                "task",
+                "Byte_cp-tree-root"
+              ],
+              "metadata": {
+                "generatedBy": "alignment-sync",
+                "sourceNodeId": "work-root-1777894133271-2",
+                "kind": "task"
+              }
+            },
+            {
+              "id": "sync:objective:work-node-001",
+              "kind": "objective",
+              "title": "探索并索引项目 Byte_cp 的完整代码结构，生成项目导航报告",
+              "summary": "等待启动",
+              "status": "active",
+              "sourceNodeId": "work-node-001",
+              "tags": [
+                "worktree-node",
+                "objective",
+                "project-explorer"
+              ],
+              "metadata": {
+                "generatedBy": "alignment-sync",
+                "sourceNodeId": "work-node-001",
+                "kind": "objective"
+              }
+            },
+            {
+              "id": "sync:task:work-node-001",
+              "kind": "task",
+              "title": "project-explorer 执行项",
+              "summary": "等待启动",
+              "status": "active",
+              "sourceNodeId": "work-node-001",
+              "tags": [
+                "worktree-node",
+                "task",
+                "project-explorer"
+              ],
+              "metadata": {
+                "generatedBy": "alignment-sync",
+                "sourceNodeId": "work-node-001",
+                "kind": "task"
+              }
+            },
+            {
+              "id": "sync:objective:work-node-1777988077973-1",
+              "kind": "objective",
+              "title": "[--agent aab] [--model ]",
+              "summary": "等待启动",
+              "status": "pending",
+              "sourceNodeId": "work-node-1777988077973-1",
+              "tags": [
+                "worktree-node",
+                "objective",
+                "aaa"
+              ],
+              "metadata": {
+                "generatedBy": "alignment-sync",
+                "sourceNodeId": "work-node-1777988077973-1",
+                "kind": "objective"
+              }
+            },
+            {
+              "id": "sync:task:work-node-1777988077973-1",
+              "kind": "task",
+              "title": "aaa 执行项",
+              "summary": "等待启动",
+              "status": "pending",
+              "sourceNodeId": "work-node-1777988077973-1",
+              "tags": [
+                "worktree-node",
+                "task",
+                "aaa"
+              ],
+              "metadata": {
+                "generatedBy": "alignment-sync",
+                "sourceNodeId": "work-node-1777988077973-1",
+                "kind": "task"
+              }
+            },
+            {
+              "id": "sync:objective:work-node-1777991280167-3",
+              "kind": "objective",
+              "title": "独立子任务处理节点",
+              "summary": "手动恢复",
+              "status": "active",
+              "sourceNodeId": "work-node-1777991280167-3",
+              "tags": [
+                "worktree-node",
+                "objective",
+                "aab"
+              ],
+              "metadata": {
+                "generatedBy": "alignment-sync",
+                "sourceNodeId": "work-node-1777991280167-3",
+                "kind": "objective"
+              }
+            },
+            {
+              "id": "sync:task:work-node-1777991280167-3",
+              "kind": "task",
+              "title": "aab 执行项",
+              "summary": "手动恢复",
+              "status": "active",
+              "sourceNodeId": "work-node-1777991280167-3",
+              "tags": [
+                "worktree-node",
+                "task",
+                "aab"
+              ],
+              "metadata": {
+                "generatedBy": "alignment-sync",
+                "sourceNodeId": "work-node-1777991280167-3",
+                "kind": "task"
+              }
+            }
+          ],
+          "edges": [
+            {
+              "id": "sync:edge:task-belongs:work-root-1777894133271-2",
+              "kind": "belongs-to",
+              "fromId": "sync:task:work-root-1777894133271-2",
+              "toId": "sync:objective:work-root-1777894133271-2",
+              "summary": "节点执行项归属于该节点目标",
+              "metadata": {
+                "generatedBy": "alignment-sync",
+                "sourceNodeId": "work-root-1777894133271-2",
+                "kind": "task-belongs"
+              }
+            },
+            {
+              "id": "sync:edge:task-belongs:work-node-001",
+              "kind": "belongs-to",
+              "fromId": "sync:task:work-node-001",
+              "toId": "sync:objective:work-node-001",
+              "summary": "节点执行项归属于该节点目标",
+              "metadata": {
+                "generatedBy": "alignment-sync",
+                "sourceNodeId": "work-node-001",
+                "kind": "task-belongs"
+              }
+            },
+            {
+              "id": "sync:edge:objective-parent:work-node-001",
+              "kind": "belongs-to",
+              "fromId": "sync:objective:work-node-001",
+              "toId": "sync:objective:work-root-1777894133271-2",
+              "summary": "节点目标挂接到父节点目标",
+              "metadata": {
+                "generatedBy": "alignment-sync",
+                "sourceNodeId": "work-node-001",
+                "kind": "objective-parent"
+              }
+            },
+            {
+              "id": "sync:edge:task-belongs:work-node-1777988077973-1",
+              "kind": "belongs-to",
+              "fromId": "sync:task:work-node-1777988077973-1",
+              "toId": "sync:objective:work-node-1777988077973-1",
+              "summary": "节点执行项归属于该节点目标",
+              "metadata": {
+                "generatedBy": "alignment-sync",
+                "sourceNodeId": "work-node-1777988077973-1",
+                "kind": "task-belongs"
+              }
+            },
+            {
+              "id": "sync:edge:objective-parent:work-node-1777988077973-1",
+              "kind": "belongs-to",
+              "fromId": "sync:objective:work-node-1777988077973-1",
+              "toId": "sync:objective:work-root-1777894133271-2",
+              "summary": "节点目标挂接到父节点目标",
+              "metadata": {
+                "generatedBy": "alignment-sync",
+                "sourceNodeId": "work-node-1777988077973-1",
+                "kind": "objective-parent"
+              }
+            },
+            {
+              "id": "sync:edge:task-belongs:work-node-1777991280167-3",
+              "kind": "belongs-to",
+              "fromId": "sync:task:work-node-1777991280167-3",
+              "toId": "sync:objective:work-node-1777991280167-3",
+              "summary": "节点执行项归属于该节点目标",
+              "metadata": {
+                "generatedBy": "alignment-sync",
+                "sourceNodeId": "work-node-1777991280167-3",
+                "kind": "task-belongs"
+              }
+            },
+            {
+              "id": "sync:edge:objective-parent:work-node-1777991280167-3",
+              "kind": "belongs-to",
+              "fromId": "sync:objective:work-node-1777991280167-3",
+              "toId": "sync:objective:work-node-001",
+              "summary": "节点目标挂接到父节点目标",
+              "metadata": {
+                "generatedBy": "alignment-sync",
+                "sourceNodeId": "work-node-1777991280167-3",
+                "kind": "objective-parent"
+              }
+            }
+          ],
+          "updatedAt": "2026-05-06T08:14:26.042Z",
+          "metadata": {
+            "generatedBy": "alignment-sync",
+            "distributionModel": "local-first-control-plane",
+            "syncModel": "append-only-portal-mailbox",
+            "providerMesh": true,
+            "presenceModel": "ephemeral-awareness",
+            "lastSyncedAt": "2026-05-06T08:14:26.042Z"
+          }
+        }
+      }
     },
     "work-node-001": {
       "id": "work-node-001",
@@ -93,16 +365,16 @@
       },
       "goal": "探索并索引项目 Byte_cp 的完整代码结构，生成项目导航报告",
       "progress": {
-        "status": "pending",
+        "status": "active",
         "percent": 0,
         "summary": "等待启动",
         "blockers": [],
-        "updatedAt": "2026-05-05T14:28:00.167Z",
+        "updatedAt": "2026-05-06T06:13:16.491Z",
         "aggregate": {
           "totalChildren": 1,
           "completedChildren": 0,
           "blockedChildren": 0,
-          "activeChildren": 0,
+          "activeChildren": 1,
           "aggregatePercent": 0
         }
       },
@@ -114,7 +386,17 @@
       },
       "supervisors": [],
       "createdAt": "2026-05-04T13:37:00.000Z",
-      "updatedAt": "2026-05-05T14:28:00.167Z"
+      "updatedAt": "2026-05-06T07:40:53.280Z",
+      "metadata": {
+        "agentModelId": "deepseek-v4-pro",
+        "agentModelName": "deepseek-v4-pro",
+        "agentProvider": "deepseek",
+        "agentPermissionPolicy": {
+          "deniedTools": [],
+          "canCreateChild": false,
+          "approvalPolicy": "inherit"
+        }
+      }
     },
     "work-node-1777988077973-1": {
       "id": "work-node-1777988077973-1",
@@ -164,10 +446,30 @@
         "requestedBy": "@local-root-client",
         "goalNodeId": "goal-agent-2",
         "agentId": "agent-2",
-        "agentName": "aaa-agent"
+        "agentName": "aaa-agent",
+        "agentPermissionPolicy": {
+          "deniedTools": [
+            "bash",
+            "file_write"
+          ],
+          "canCreateChild": false,
+          "approvalPolicy": "inherit"
+        },
+        "kind": "portal-node",
+        "portalLinkId": "portal-link-1778064003976-3",
+        "portalVisibility": "black-box",
+        "portalRole": "parallel",
+        "portal": {
+          "enabled": true,
+          "handshakeId": "portal-cf2a8050-bbb9-4b3c-a900-d2f2d46eeefc",
+          "mailboxSize": 100,
+          "localRole": "parallel",
+          "linkId": "portal-link-1778064003976-3",
+          "status": "pending-handshake"
+        }
       },
       "createdAt": "2026-05-05T13:34:37.973Z",
-      "updatedAt": "2026-05-05T13:34:37.973Z"
+      "updatedAt": "2026-05-06T10:40:03.983Z"
     },
     "work-node-1777991280167-3": {
       "id": "work-node-1777991280167-3",
@@ -193,11 +495,11 @@
       },
       "goal": "独立子任务处理节点",
       "progress": {
-        "status": "pending",
+        "status": "active",
         "percent": 0,
-        "summary": "等待启动",
+        "summary": "手动恢复",
         "blockers": [],
-        "updatedAt": "2026-05-05T14:28:00.167Z"
+        "updatedAt": "2026-05-05T16:09:42.625Z"
       },
       "duties": {
         "management": true,
@@ -213,10 +515,90 @@
         "requestedBy": "7568b2c4-2849-4b37-acf5-04680160ce54",
         "goalNodeId": "goal-agent-3",
         "agentId": "agent-3",
-        "agentName": "aab"
+        "agentName": "aab",
+        "agentModelId": "deepseek-v4-pro",
+        "agentModelName": "deepseek-v4-pro",
+        "agentProvider": "deepseek",
+        "agentPermissionPolicy": {
+          "deniedTools": [
+            "bash",
+            "file_write"
+          ],
+          "canCreateChild": false,
+          "approvalPolicy": "inherit"
+        },
+        "kind": "portal-node",
+        "portalLinkId": "portal-link-1778047972669-3",
+        "portalVisibility": "black-box",
+        "portalRole": "parallel",
+        "portal": {
+          "enabled": false,
+          "handshakeId": "portal-cb6258e6-f886-42b7-ab21-4d34f93eabf8",
+          "mailboxSize": 100,
+          "localRole": "parallel",
+          "linkId": "portal-link-1778047972669-3",
+          "status": "pending-handshake"
+        }
       },
       "createdAt": "2026-05-05T14:28:00.167Z",
-      "updatedAt": "2026-05-05T14:28:00.167Z"
+      "updatedAt": "2026-05-06T09:56:44.415Z"
+    },
+    "work-node-1778056698595-1": {
+      "id": "work-node-1778056698595-1",
+      "name": "flash-worker",
+      "parentId": "work-root-1777894133271-2",
+      "childrenIds": [],
+      "areaAgentId": "flashagent",
+      "grant": {
+        "workAreaIds": [
+          "work-area-1777894133275-5"
+        ],
+        "capabilities": [
+          "approve",
+          "create-agent",
+          "create-task",
+          "delegate",
+          "edit-models",
+          "edit-providers",
+          "index",
+          "intervene",
+          "push-card",
+          "read",
+          "schedule",
+          "select-model",
+          "summarize",
+          "write"
+        ],
+        "delegateScopes": [
+          "work-area-1777894133275-5"
+        ]
+      },
+      "goal": "使用 deepseek-v4-flash 模型独立处理子任务",
+      "progress": {
+        "status": "pending",
+        "percent": 0,
+        "summary": "等待启动",
+        "blockers": [],
+        "updatedAt": "2026-05-06T08:38:18.595Z"
+      },
+      "duties": {
+        "management": true,
+        "reporting": true,
+        "distribution": true,
+        "supervised": true
+      },
+      "supervisors": [],
+      "metadata": {
+        "origin": "cli-node-create",
+        "parentAgentId": "agent-1",
+        "parentNodeId": "work-root-1777894133271-2",
+        "requestedBy": "85d502d3-f593-493e-b6fe-722bf65d1dfd",
+        "goalNodeId": "goal-agent-2",
+        "agentId": "agent-2",
+        "agentName": "flash-agent"
+      },
+      "createdAt": "2026-05-06T08:38:18.595Z",
+      "updatedAt": "2026-05-06T08:38:18.595Z"
     }
   },
   "areas": {
@@ -316,10 +698,310 @@
       },
       "createdAt": "2026-05-05T14:28:00.168Z",
       "updatedAt": "2026-05-05T14:28:00.168Z"
+    },
+    "api-provider-1777997339334-2": {
+      "id": "api-provider-1777997339334-2",
+      "ownerNodeId": "work-node-001",
+      "name": "deepseek",
+      "providerKey": "deepseek",
+      "providerType": "anthropic-compatible",
+      "source": "workspace-config",
+      "baseUrl": "https://api.deepseek.com/anthropic",
+      "defaultModel": "deepseek-v4-flash",
+      "status": "active",
+      "metadata": {
+        "configuredDefault": true
+      },
+      "createdAt": "2026-05-05T16:08:59.334Z",
+      "updatedAt": "2026-05-05T16:08:59.334Z"
+    },
+    "api-provider-1777997355637-5": {
+      "id": "api-provider-1777997355637-5",
+      "ownerNodeId": "work-node-1777991280167-3",
+      "name": "openrouter",
+      "providerKey": "openrouter",
+      "providerType": "openrouter",
+      "source": "workspace-config",
+      "defaultModel": "anthropic/claude-sonnet-4-5",
+      "status": "active",
+      "metadata": {
+        "configuredDefault": false
+      },
+      "createdAt": "2026-05-05T16:09:15.637Z",
+      "updatedAt": "2026-05-05T16:09:15.637Z"
+    },
+    "api-provider-1778056698597-3": {
+      "id": "api-provider-1778056698597-3",
+      "ownerNodeId": "work-node-1778056698595-1",
+      "name": "deepseek",
+      "providerKey": "deepseek",
+      "providerType": "anthropic-compatible",
+      "source": "workspace-config",
+      "baseUrl": "https://api.deepseek.com/anthropic",
+      "defaultModel": "deepseek-v4-flash",
+      "status": "active",
+      "metadata": {
+        "configuredDefault": true
+      },
+      "createdAt": "2026-05-06T08:38:18.597Z",
+      "updatedAt": "2026-05-06T08:38:18.597Z"
     }
   },
   "reports": {},
-  "escalations": {},
+  "escalations": {
+    "escalation-1778053209303-3": {
+      "id": "escalation-1778053209303-3",
+      "originNodeId": "work-root-1777894133271-2",
+      "kind": "progress-blocked",
+      "reason": "模型执行失败: fetch failed",
+      "context": {
+        "progress": {
+          "status": "active",
+          "percent": 0,
+          "summary": "工作树已创建",
+          "blockers": [
+            "模型执行失败: [deepseek] API error 400: {\"error\":{\"message\":\"messages.1:`tool_use` ids were found without `tool_result` blocks immediately after: call_01_CTcheIfftu5FQean3iPF2639. Each `tool_use` block must have a corresponding `tool_result` block in the next message.\",\"type\":\"invalid_request_error\",\"param\":null,\"code\":\"invalid_request_error\"}}"
+          ],
+          "updatedAt": "2026-05-06T06:13:16.491Z",
+          "aggregate": {
+            "totalChildren": 2,
+            "completedChildren": 0,
+            "blockedChildren": 0,
+            "activeChildren": 1,
+            "aggregatePercent": 0
+          }
+        },
+        "blockers": [
+          "模型执行失败: fetch failed"
+        ],
+        "agentId": "agent-1",
+        "agentName": "Byte_cp-coordinator",
+        "providerDeploymentId": "api-provider-1777900798455-1"
+      },
+      "chain": [
+        "work-root-1777894133271-2"
+      ],
+      "status": "propagating",
+      "createdAt": "2026-05-06T07:40:09.303Z",
+      "updatedAt": "2026-05-06T07:40:09.303Z"
+    },
+    "escalation-1778053240998-6": {
+      "id": "escalation-1778053240998-6",
+      "originNodeId": "work-root-1777894133271-2",
+      "kind": "progress-blocked",
+      "reason": "模型执行失败: fetch failed",
+      "context": {
+        "progress": {
+          "status": "blocked",
+          "percent": 0,
+          "summary": "工作树已创建",
+          "blockers": [
+            "模型执行失败: fetch failed"
+          ],
+          "updatedAt": "2026-05-06T07:40:09.303Z",
+          "aggregate": {
+            "totalChildren": 2,
+            "completedChildren": 0,
+            "blockedChildren": 0,
+            "activeChildren": 1,
+            "aggregatePercent": 0
+          }
+        },
+        "blockers": [
+          "模型执行失败: fetch failed"
+        ],
+        "agentId": "agent-1",
+        "agentName": "Byte_cp-coordinator",
+        "providerDeploymentId": "api-provider-1777900798455-1"
+      },
+      "chain": [
+        "work-root-1777894133271-2"
+      ],
+      "status": "propagating",
+      "createdAt": "2026-05-06T07:40:40.998Z",
+      "updatedAt": "2026-05-06T07:40:40.998Z"
+    },
+    "escalation-1778053264002-10": {
+      "id": "escalation-1778053264002-10",
+      "originNodeId": "work-root-1777894133271-2",
+      "kind": "progress-blocked",
+      "reason": "模型执行失败: fetch failed",
+      "context": {
+        "progress": {
+          "status": "blocked",
+          "percent": 0,
+          "summary": "工作树已创建",
+          "blockers": [
+            "模型执行失败: fetch failed"
+          ],
+          "updatedAt": "2026-05-06T07:40:40.998Z",
+          "aggregate": {
+            "totalChildren": 2,
+            "completedChildren": 0,
+            "blockedChildren": 0,
+            "activeChildren": 1,
+            "aggregatePercent": 0
+          }
+        },
+        "blockers": [
+          "模型执行失败: fetch failed"
+        ],
+        "agentId": "agent-1",
+        "agentName": "Byte_cp-coordinator",
+        "providerDeploymentId": "api-provider-1777900798455-1"
+      },
+      "chain": [
+        "work-root-1777894133271-2"
+      ],
+      "status": "propagating",
+      "createdAt": "2026-05-06T07:41:04.002Z",
+      "updatedAt": "2026-05-06T07:41:04.002Z"
+    },
+    "escalation-1778053280528-13": {
+      "id": "escalation-1778053280528-13",
+      "originNodeId": "work-root-1777894133271-2",
+      "kind": "progress-blocked",
+      "reason": "模型执行失败: fetch failed",
+      "context": {
+        "progress": {
+          "status": "blocked",
+          "percent": 0,
+          "summary": "工作树已创建",
+          "blockers": [
+            "模型执行失败: fetch failed"
+          ],
+          "updatedAt": "2026-05-06T07:41:04.002Z",
+          "aggregate": {
+            "totalChildren": 2,
+            "completedChildren": 0,
+            "blockedChildren": 0,
+            "activeChildren": 1,
+            "aggregatePercent": 0
+          }
+        },
+        "blockers": [
+          "模型执行失败: fetch failed"
+        ],
+        "agentId": "agent-1",
+        "agentName": "Byte_cp-coordinator",
+        "providerDeploymentId": "api-provider-1777900798455-1"
+      },
+      "chain": [
+        "work-root-1777894133271-2"
+      ],
+      "status": "propagating",
+      "createdAt": "2026-05-06T07:41:20.528Z",
+      "updatedAt": "2026-05-06T07:41:20.528Z"
+    },
+    "escalation-1778053345807-16": {
+      "id": "escalation-1778053345807-16",
+      "originNodeId": "work-root-1777894133271-2",
+      "kind": "progress-blocked",
+      "reason": "模型执行失败: fetch failed",
+      "context": {
+        "progress": {
+          "status": "blocked",
+          "percent": 0,
+          "summary": "工作树已创建",
+          "blockers": [
+            "模型执行失败: fetch failed"
+          ],
+          "updatedAt": "2026-05-06T07:41:20.529Z",
+          "aggregate": {
+            "totalChildren": 2,
+            "completedChildren": 0,
+            "blockedChildren": 0,
+            "activeChildren": 1,
+            "aggregatePercent": 0
+          }
+        },
+        "blockers": [
+          "模型执行失败: fetch failed"
+        ],
+        "agentId": "agent-1",
+        "agentName": "Byte_cp-coordinator",
+        "providerDeploymentId": "api-provider-1777900798455-1"
+      },
+      "chain": [
+        "work-root-1777894133271-2"
+      ],
+      "status": "propagating",
+      "createdAt": "2026-05-06T07:42:25.807Z",
+      "updatedAt": "2026-05-06T07:42:25.807Z"
+    },
+    "escalation-1778055325917-2": {
+      "id": "escalation-1778055325917-2",
+      "originNodeId": "work-root-1777894133271-2",
+      "kind": "progress-blocked",
+      "reason": "模型执行失败: fetch failed",
+      "context": {
+        "progress": {
+          "status": "blocked",
+          "percent": 0,
+          "summary": "工作树已创建",
+          "blockers": [
+            "模型执行失败: fetch failed"
+          ],
+          "updatedAt": "2026-05-06T07:42:25.807Z",
+          "aggregate": {
+            "totalChildren": 2,
+            "completedChildren": 0,
+            "blockedChildren": 0,
+            "activeChildren": 1,
+            "aggregatePercent": 0
+          }
+        },
+        "blockers": [
+          "模型执行失败: fetch failed"
+        ],
+        "agentId": "agent-1",
+        "agentName": "Byte_cp-coordinator",
+        "providerDeploymentId": "api-provider-1777900798455-1"
+      },
+      "chain": [
+        "work-root-1777894133271-2"
+      ],
+      "status": "propagating",
+      "createdAt": "2026-05-06T08:15:25.917Z",
+      "updatedAt": "2026-05-06T08:15:25.917Z"
+    },
+    "escalation-1778056036118-1": {
+      "id": "escalation-1778056036118-1",
+      "originNodeId": "work-root-1777894133271-2",
+      "kind": "progress-blocked",
+      "reason": "模型执行失败: fetch failed",
+      "context": {
+        "progress": {
+          "status": "blocked",
+          "percent": 0,
+          "summary": "工作树已创建",
+          "blockers": [
+            "模型执行失败: fetch failed"
+          ],
+          "updatedAt": "2026-05-06T08:15:25.917Z",
+          "aggregate": {
+            "totalChildren": 2,
+            "completedChildren": 0,
+            "blockedChildren": 0,
+            "activeChildren": 1,
+            "aggregatePercent": 0
+          }
+        },
+        "blockers": [
+          "模型执行失败: fetch failed"
+        ],
+        "agentId": "agent-1",
+        "agentName": "Byte_cp-coordinator",
+        "providerDeploymentId": "api-provider-1777900798455-1"
+      },
+      "chain": [
+        "work-root-1777894133271-2"
+      ],
+      "status": "propagating",
+      "createdAt": "2026-05-06T08:27:16.118Z",
+      "updatedAt": "2026-05-06T08:27:16.118Z"
+    }
+  },
   "clientSessions": {},
   "pendingInterventions": {},
   "events": [
@@ -402,10 +1084,700 @@
         "providerKey": "deepseek",
         "providerType": "anthropic-compatible"
       }
+    },
+    {
+      "id": "worktree-event-1777996067534-1",
+      "type": "directive_applied",
+      "at": "2026-05-05T15:47:47.534Z",
+      "nodeId": "work-node-1777991280167-3",
+      "parentNodeId": "work-root-1777894133271-2",
+      "data": {
+        "directiveType": "pause"
+      }
+    },
+    {
+      "id": "worktree-event-1777996111669-2",
+      "type": "directive_applied",
+      "at": "2026-05-05T15:48:31.669Z",
+      "nodeId": "work-node-1777991280167-3",
+      "parentNodeId": "work-root-1777894133271-2",
+      "data": {
+        "directiveType": "resume"
+      }
+    },
+    {
+      "id": "worktree-event-1777997339333-1",
+      "type": "directive_applied",
+      "at": "2026-05-05T16:08:59.333Z",
+      "nodeId": "work-node-001",
+      "data": {
+        "directiveType": "metadata-update"
+      }
+    },
+    {
+      "id": "worktree-event-1777997339334-3",
+      "type": "provider_deployed",
+      "at": "2026-05-05T16:08:59.334Z",
+      "nodeId": "work-node-001",
+      "data": {
+        "providerId": "api-provider-1777997339334-2",
+        "providerKey": "deepseek",
+        "providerType": "anthropic-compatible"
+      }
+    },
+    {
+      "id": "worktree-event-1777997355636-4",
+      "type": "directive_applied",
+      "at": "2026-05-05T16:09:15.636Z",
+      "nodeId": "work-node-1777991280167-3",
+      "data": {
+        "directiveType": "metadata-update"
+      }
+    },
+    {
+      "id": "worktree-event-1777997355637-6",
+      "type": "provider_deployed",
+      "at": "2026-05-05T16:09:15.637Z",
+      "nodeId": "work-node-1777991280167-3",
+      "data": {
+        "providerId": "api-provider-1777997355637-5",
+        "providerKey": "openrouter",
+        "providerType": "openrouter"
+      }
+    },
+    {
+      "id": "worktree-event-1777997359284-7",
+      "type": "directive_applied",
+      "at": "2026-05-05T16:09:19.284Z",
+      "nodeId": "work-node-001",
+      "data": {
+        "directiveType": "metadata-update"
+      }
+    },
+    {
+      "id": "worktree-event-1777997364012-8",
+      "type": "directive_applied",
+      "at": "2026-05-05T16:09:24.012Z",
+      "nodeId": "work-node-001",
+      "data": {
+        "directiveType": "metadata-update"
+      }
+    },
+    {
+      "id": "worktree-event-1777997366268-9",
+      "type": "directive_applied",
+      "at": "2026-05-05T16:09:26.268Z",
+      "nodeId": "work-node-1777991280167-3",
+      "data": {
+        "directiveType": "metadata-update"
+      }
+    },
+    {
+      "id": "worktree-event-1777997381040-10",
+      "type": "directive_applied",
+      "at": "2026-05-05T16:09:41.040Z",
+      "nodeId": "work-node-1777991280167-3",
+      "parentNodeId": "work-root-1777894133271-2",
+      "data": {
+        "directiveType": "pause"
+      }
+    },
+    {
+      "id": "worktree-event-1777997382625-11",
+      "type": "directive_applied",
+      "at": "2026-05-05T16:09:42.625Z",
+      "nodeId": "work-node-1777991280167-3",
+      "parentNodeId": "work-root-1777894133271-2",
+      "data": {
+        "directiveType": "resume"
+      }
+    },
+    {
+      "id": "worktree-event-1778001181295-1",
+      "type": "directive_applied",
+      "at": "2026-05-05T17:13:01.295Z",
+      "nodeId": "work-node-001",
+      "parentNodeId": "work-root-1777894133271-2",
+      "data": {
+        "directiveType": "update-grant"
+      }
+    },
+    {
+      "id": "worktree-event-1778001181296-2",
+      "type": "directive_applied",
+      "at": "2026-05-05T17:13:01.296Z",
+      "nodeId": "work-node-001",
+      "data": {
+        "directiveType": "metadata-update"
+      }
+    },
+    {
+      "id": "worktree-event-1778022752596-1",
+      "type": "directive_applied",
+      "at": "2026-05-05T23:12:32.596Z",
+      "nodeId": "work-root-1777894133271-2",
+      "parentNodeId": "work-root-1777894133271-2",
+      "data": {
+        "directiveType": "update-grant"
+      }
+    },
+    {
+      "id": "worktree-event-1778022752597-2",
+      "type": "directive_applied",
+      "at": "2026-05-05T23:12:32.597Z",
+      "nodeId": "work-root-1777894133271-2",
+      "data": {
+        "directiveType": "metadata-update"
+      }
+    },
+    {
+      "id": "worktree-event-1778022752600-4",
+      "type": "portal_link_created",
+      "at": "2026-05-05T23:12:32.600Z",
+      "nodeId": "work-root-1777894133271-2",
+      "data": {
+        "linkId": "portal-link-1778022752600-3"
+      }
+    },
+    {
+      "id": "worktree-event-1778022752604-5",
+      "type": "directive_applied",
+      "at": "2026-05-05T23:12:32.604Z",
+      "nodeId": "work-root-1777894133271-2",
+      "data": {
+        "directiveType": "metadata-update"
+      }
+    },
+    {
+      "id": "worktree-event-1778022752608-6",
+      "type": "directive_applied",
+      "at": "2026-05-05T23:12:32.608Z",
+      "nodeId": "work-root-1777894133271-2",
+      "data": {
+        "directiveType": "metadata-update"
+      }
+    },
+    {
+      "id": "worktree-event-1778022761339-7",
+      "type": "directive_applied",
+      "at": "2026-05-05T23:12:41.339Z",
+      "nodeId": "work-root-1777894133271-2",
+      "parentNodeId": "work-root-1777894133271-2",
+      "data": {
+        "directiveType": "update-grant"
+      }
+    },
+    {
+      "id": "worktree-event-1778022761340-8",
+      "type": "directive_applied",
+      "at": "2026-05-05T23:12:41.340Z",
+      "nodeId": "work-root-1777894133271-2",
+      "data": {
+        "directiveType": "metadata-update"
+      }
+    },
+    {
+      "id": "worktree-event-1778022761342-9",
+      "type": "directive_applied",
+      "at": "2026-05-05T23:12:41.342Z",
+      "nodeId": "work-root-1777894133271-2",
+      "data": {
+        "directiveType": "metadata-update"
+      }
+    },
+    {
+      "id": "worktree-event-1778022764420-10",
+      "type": "directive_applied",
+      "at": "2026-05-05T23:12:44.420Z",
+      "nodeId": "work-root-1777894133271-2",
+      "parentNodeId": "work-root-1777894133271-2",
+      "data": {
+        "directiveType": "update-grant"
+      }
+    },
+    {
+      "id": "worktree-event-1778022764421-11",
+      "type": "directive_applied",
+      "at": "2026-05-05T23:12:44.421Z",
+      "nodeId": "work-root-1777894133271-2",
+      "data": {
+        "directiveType": "metadata-update"
+      }
+    },
+    {
+      "id": "worktree-event-1778022764428-12",
+      "type": "directive_applied",
+      "at": "2026-05-05T23:12:44.428Z",
+      "nodeId": "work-root-1777894133271-2",
+      "data": {
+        "directiveType": "portal-link-update",
+        "linkId": "portal-link-1778022752600-3"
+      }
+    },
+    {
+      "id": "worktree-event-1778022764431-13",
+      "type": "directive_applied",
+      "at": "2026-05-05T23:12:44.431Z",
+      "nodeId": "work-root-1777894133271-2",
+      "data": {
+        "directiveType": "metadata-update"
+      }
+    },
+    {
+      "id": "worktree-event-1778022764435-14",
+      "type": "directive_applied",
+      "at": "2026-05-05T23:12:44.435Z",
+      "nodeId": "work-root-1777894133271-2",
+      "data": {
+        "directiveType": "metadata-update"
+      }
+    },
+    {
+      "id": "worktree-event-1778047972659-1",
+      "type": "directive_applied",
+      "at": "2026-05-06T06:12:52.659Z",
+      "nodeId": "work-node-1777991280167-3",
+      "parentNodeId": "work-root-1777894133271-2",
+      "data": {
+        "directiveType": "update-grant"
+      }
+    },
+    {
+      "id": "worktree-event-1778047972660-2",
+      "type": "directive_applied",
+      "at": "2026-05-06T06:12:52.660Z",
+      "nodeId": "work-node-1777991280167-3",
+      "data": {
+        "directiveType": "metadata-update"
+      }
+    },
+    {
+      "id": "worktree-event-1778047972669-4",
+      "type": "portal_link_created",
+      "at": "2026-05-06T06:12:52.669Z",
+      "nodeId": "work-node-1777991280167-3",
+      "data": {
+        "linkId": "portal-link-1778047972669-3"
+      }
+    },
+    {
+      "id": "worktree-event-1778047972672-5",
+      "type": "directive_applied",
+      "at": "2026-05-06T06:12:52.672Z",
+      "nodeId": "work-node-1777991280167-3",
+      "data": {
+        "directiveType": "metadata-update"
+      }
+    },
+    {
+      "id": "worktree-event-1778047972676-6",
+      "type": "directive_applied",
+      "at": "2026-05-06T06:12:52.676Z",
+      "nodeId": "work-node-1777991280167-3",
+      "data": {
+        "directiveType": "metadata-update"
+      }
+    },
+    {
+      "id": "worktree-event-1778047996491-7",
+      "type": "directive_applied",
+      "at": "2026-05-06T06:13:16.491Z",
+      "nodeId": "work-node-1777991280167-3",
+      "parentNodeId": "work-root-1777894133271-2",
+      "data": {
+        "directiveType": "update-grant"
+      }
+    },
+    {
+      "id": "worktree-event-1778047996492-8",
+      "type": "directive_applied",
+      "at": "2026-05-06T06:13:16.492Z",
+      "nodeId": "work-node-1777991280167-3",
+      "data": {
+        "directiveType": "metadata-update"
+      }
+    },
+    {
+      "id": "worktree-event-1778047996500-9",
+      "type": "directive_applied",
+      "at": "2026-05-06T06:13:16.500Z",
+      "nodeId": "work-node-1777991280167-3",
+      "data": {
+        "directiveType": "metadata-update"
+      }
+    },
+    {
+      "id": "worktree-event-1778051215687-1",
+      "type": "directive_applied",
+      "at": "2026-05-06T07:06:55.687Z",
+      "nodeId": "work-root-1777894133271-2",
+      "data": {
+        "directiveType": "metadata-replace"
+      }
+    },
+    {
+      "id": "worktree-event-1778051440382-2",
+      "type": "directive_applied",
+      "at": "2026-05-06T07:10:40.382Z",
+      "nodeId": "work-root-1777894133271-2",
+      "data": {
+        "directiveType": "metadata-replace"
+      }
+    },
+    {
+      "id": "worktree-event-1778052993827-1",
+      "type": "directive_applied",
+      "at": "2026-05-06T07:36:33.827Z",
+      "nodeId": "work-root-1777894133271-2",
+      "data": {
+        "directiveType": "metadata-replace"
+      }
+    },
+    {
+      "id": "worktree-event-1778052994682-2",
+      "type": "directive_applied",
+      "at": "2026-05-06T07:36:34.682Z",
+      "nodeId": "work-root-1777894133271-2",
+      "data": {
+        "directiveType": "metadata-replace"
+      }
+    },
+    {
+      "id": "worktree-event-1778053209303-4",
+      "type": "progress_updated",
+      "at": "2026-05-06T07:40:09.303Z",
+      "nodeId": "work-root-1777894133271-2",
+      "data": {
+        "status": "blocked",
+        "percent": 0
+      }
+    },
+    {
+      "id": "worktree-event-1778053209304-5",
+      "type": "escalation_requested",
+      "at": "2026-05-06T07:40:09.304Z",
+      "nodeId": "work-root-1777894133271-2",
+      "data": {
+        "escalationId": "escalation-1778053209303-3",
+        "chain": [
+          "work-root-1777894133271-2"
+        ]
+      }
+    },
+    {
+      "id": "worktree-event-1778053240998-7",
+      "type": "progress_updated",
+      "at": "2026-05-06T07:40:40.998Z",
+      "nodeId": "work-root-1777894133271-2",
+      "data": {
+        "status": "blocked",
+        "percent": 0
+      }
+    },
+    {
+      "id": "worktree-event-1778053241000-8",
+      "type": "escalation_requested",
+      "at": "2026-05-06T07:40:41.000Z",
+      "nodeId": "work-root-1777894133271-2",
+      "data": {
+        "escalationId": "escalation-1778053240998-6",
+        "chain": [
+          "work-root-1777894133271-2"
+        ]
+      }
+    },
+    {
+      "id": "worktree-event-1778053253280-9",
+      "type": "directive_applied",
+      "at": "2026-05-06T07:40:53.280Z",
+      "nodeId": "work-node-001",
+      "data": {
+        "directiveType": "metadata-update"
+      }
+    },
+    {
+      "id": "worktree-event-1778053264002-11",
+      "type": "progress_updated",
+      "at": "2026-05-06T07:41:04.002Z",
+      "nodeId": "work-root-1777894133271-2",
+      "data": {
+        "status": "blocked",
+        "percent": 0
+      }
+    },
+    {
+      "id": "worktree-event-1778053264004-12",
+      "type": "escalation_requested",
+      "at": "2026-05-06T07:41:04.004Z",
+      "nodeId": "work-root-1777894133271-2",
+      "data": {
+        "escalationId": "escalation-1778053264002-10",
+        "chain": [
+          "work-root-1777894133271-2"
+        ]
+      }
+    },
+    {
+      "id": "worktree-event-1778053280529-14",
+      "type": "progress_updated",
+      "at": "2026-05-06T07:41:20.529Z",
+      "nodeId": "work-root-1777894133271-2",
+      "data": {
+        "status": "blocked",
+        "percent": 0
+      }
+    },
+    {
+      "id": "worktree-event-1778053280530-15",
+      "type": "escalation_requested",
+      "at": "2026-05-06T07:41:20.530Z",
+      "nodeId": "work-root-1777894133271-2",
+      "data": {
+        "escalationId": "escalation-1778053280528-13",
+        "chain": [
+          "work-root-1777894133271-2"
+        ]
+      }
+    },
+    {
+      "id": "worktree-event-1778053345807-17",
+      "type": "progress_updated",
+      "at": "2026-05-06T07:42:25.807Z",
+      "nodeId": "work-root-1777894133271-2",
+      "data": {
+        "status": "blocked",
+        "percent": 0
+      }
+    },
+    {
+      "id": "worktree-event-1778053345808-18",
+      "type": "escalation_requested",
+      "at": "2026-05-06T07:42:25.808Z",
+      "nodeId": "work-root-1777894133271-2",
+      "data": {
+        "escalationId": "escalation-1778053345807-16",
+        "chain": [
+          "work-root-1777894133271-2"
+        ]
+      }
+    },
+    {
+      "id": "worktree-event-1778053673178-1",
+      "type": "directive_applied",
+      "at": "2026-05-06T07:47:53.178Z",
+      "nodeId": "work-root-1777894133271-2",
+      "data": {
+        "directiveType": "metadata-replace"
+      }
+    },
+    {
+      "id": "worktree-event-1778054111706-2",
+      "type": "directive_applied",
+      "at": "2026-05-06T07:55:11.706Z",
+      "nodeId": "work-root-1777894133271-2",
+      "data": {
+        "directiveType": "metadata-replace"
+      }
+    },
+    {
+      "id": "worktree-event-1778054124034-3",
+      "type": "directive_applied",
+      "at": "2026-05-06T07:55:24.034Z",
+      "nodeId": "work-root-1777894133271-2",
+      "data": {
+        "directiveType": "metadata-replace"
+      }
+    },
+    {
+      "id": "worktree-event-1778055266043-1",
+      "type": "directive_applied",
+      "at": "2026-05-06T08:14:26.043Z",
+      "nodeId": "work-root-1777894133271-2",
+      "data": {
+        "directiveType": "metadata-replace"
+      }
+    },
+    {
+      "id": "worktree-event-1778055325918-3",
+      "type": "progress_updated",
+      "at": "2026-05-06T08:15:25.918Z",
+      "nodeId": "work-root-1777894133271-2",
+      "data": {
+        "status": "blocked",
+        "percent": 0
+      }
+    },
+    {
+      "id": "worktree-event-1778055325919-4",
+      "type": "escalation_requested",
+      "at": "2026-05-06T08:15:25.919Z",
+      "nodeId": "work-root-1777894133271-2",
+      "data": {
+        "escalationId": "escalation-1778055325917-2",
+        "chain": [
+          "work-root-1777894133271-2"
+        ]
+      }
+    },
+    {
+      "id": "worktree-event-1778056036119-2",
+      "type": "progress_updated",
+      "at": "2026-05-06T08:27:16.119Z",
+      "nodeId": "work-root-1777894133271-2",
+      "data": {
+        "status": "blocked",
+        "percent": 0
+      }
+    },
+    {
+      "id": "worktree-event-1778056036120-3",
+      "type": "escalation_requested",
+      "at": "2026-05-06T08:27:16.120Z",
+      "nodeId": "work-root-1777894133271-2",
+      "data": {
+        "escalationId": "escalation-1778056036118-1",
+        "chain": [
+          "work-root-1777894133271-2"
+        ]
+      }
+    },
+    {
+      "id": "worktree-event-1778056698596-2",
+      "type": "node_delegated",
+      "at": "2026-05-06T08:38:18.596Z",
+      "nodeId": "work-node-1778056698595-1",
+      "parentNodeId": "work-root-1777894133271-2"
+    },
+    {
+      "id": "worktree-event-1778056698597-4",
+      "type": "provider_deployed",
+      "at": "2026-05-06T08:38:18.597Z",
+      "nodeId": "work-node-1778056698595-1",
+      "data": {
+        "providerId": "api-provider-1778056698597-3",
+        "providerKey": "deepseek",
+        "providerType": "anthropic-compatible"
+      }
+    },
+    {
+      "id": "worktree-event-1778061404415-1",
+      "type": "directive_applied",
+      "at": "2026-05-06T09:56:44.415Z",
+      "nodeId": "work-node-1777991280167-3",
+      "data": {
+        "directiveType": "metadata-update"
+      }
+    },
+    {
+      "id": "worktree-event-1778064003966-1",
+      "type": "directive_applied",
+      "at": "2026-05-06T10:40:03.966Z",
+      "nodeId": "work-node-1777988077973-1",
+      "parentNodeId": "work-root-1777894133271-2",
+      "data": {
+        "directiveType": "update-grant"
+      }
+    },
+    {
+      "id": "worktree-event-1778064003967-2",
+      "type": "directive_applied",
+      "at": "2026-05-06T10:40:03.967Z",
+      "nodeId": "work-node-1777988077973-1",
+      "data": {
+        "directiveType": "metadata-update"
+      }
+    },
+    {
+      "id": "worktree-event-1778064003976-4",
+      "type": "portal_link_created",
+      "at": "2026-05-06T10:40:03.976Z",
+      "nodeId": "work-node-1777988077973-1",
+      "data": {
+        "linkId": "portal-link-1778064003976-3"
+      }
+    },
+    {
+      "id": "worktree-event-1778064003979-5",
+      "type": "directive_applied",
+      "at": "2026-05-06T10:40:03.979Z",
+      "nodeId": "work-node-1777988077973-1",
+      "data": {
+        "directiveType": "metadata-update"
+      }
+    },
+    {
+      "id": "worktree-event-1778064003983-6",
+      "type": "directive_applied",
+      "at": "2026-05-06T10:40:03.983Z",
+      "nodeId": "work-node-1777988077973-1",
+      "data": {
+        "directiveType": "metadata-update"
+      }
+    },
+    {
+      "id": "worktree-event-1778064009277-8",
+      "type": "portal_handshake_started",
+      "at": "2026-05-06T10:40:09.277Z",
+      "nodeId": "work-node-1777988077973-1",
+      "data": {
+        "linkId": "portal-link-1778064003976-3",
+        "handshakeId": "portal-handshake-1778064009277-7"
+      }
     }
   ],
   "createdAt": "2026-05-04T11:28:53.271Z",
-  "updatedAt": "2026-05-05T14:28:00.168Z",
-  "portalLinks": {},
+  "updatedAt": "2026-05-06T10:40:09.277Z",
+  "portalLinks": {
+    "portal-link-1778022752600-3": {
+      "id": "portal-link-1778022752600-3",
+      "localNodeId": "work-root-1777894133271-2",
+      "handshakeId": "portal-95bdab6e-0db4-4174-b13b-811ba47bd5f6",
+      "mailboxSize": 100,
+      "localRole": "parallel",
+      "visibility": "black-box",
+      "status": "pending-handshake",
+      "metadata": {
+        "kind": "node-attached-portal"
+      },
+      "createdAt": "2026-05-05T23:12:32.600Z",
+      "updatedAt": "2026-05-05T23:12:44.428Z"
+    },
+    "portal-link-1778047972669-3": {
+      "id": "portal-link-1778047972669-3",
+      "localNodeId": "work-node-1777991280167-3",
+      "handshakeId": "portal-cb6258e6-f886-42b7-ab21-4d34f93eabf8",
+      "mailboxSize": 100,
+      "localRole": "parallel",
+      "visibility": "black-box",
+      "status": "pending-handshake",
+      "metadata": {
+        "kind": "node-attached-portal"
+      },
+      "createdAt": "2026-05-06T06:12:52.669Z",
+      "updatedAt": "2026-05-06T06:12:52.669Z"
+    },
+    "portal-link-1778064003976-3": {
+      "id": "portal-link-1778064003976-3",
+      "localNodeId": "work-node-1777988077973-1",
+      "handshakeId": "portal-cf2a8050-bbb9-4b3c-a900-d2f2d46eeefc",
+      "mailboxSize": 100,
+      "localRole": "parallel",
+      "visibility": "black-box",
+      "status": "pending-handshake",
+      "metadata": {
+        "kind": "node-attached-portal"
+      },
+      "createdAt": "2026-05-06T10:40:03.976Z",
+      "updatedAt": "2026-05-06T10:40:09.277Z",
+      "handshake": {
+        "id": "portal-handshake-1778064009277-7",
+        "algorithm": "sha256-shared-secret-v1",
+        "status": "pending",
+        "challenge": "wTXH2GIICOkJp4-RQDlttlKuW658bZ40akgf5H-g_Qk",
+        "initiatedAt": "2026-05-06T10:40:09.277Z",
+        "expiresAt": "2026-05-06T10:50:09.277Z"
+      }
+    }
+  },
   "portalMessages": {}
 }

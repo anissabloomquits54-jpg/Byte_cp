@@ -72,12 +72,22 @@ export interface GlobalProviderProfile {
   lastSelectedAt?: string
 }
 
+export interface GlobalModelProfile {
+  name: string
+  models: ModelsConfig
+  description?: string
+  createdAt: string
+  updatedAt: string
+  lastSelectedAt?: string
+}
+
 /** 打包格式 — 把整个全局配置序列化为单个 JSON */
 export interface PackedConfig {
   version: string
   packedAt: string
   globalConfig: GlobalConfig
   providerProfiles: Record<string, GlobalProviderProfile>
+  modelProfiles: Record<string, GlobalModelProfile>
   templates: Record<string, ProjectTemplate>
 }
 
@@ -89,8 +99,10 @@ const POINTER_FILE = '.pepapico-pointer'
 const DEFAULT_DIR_NAME = '.pepapico'
 const GLOBAL_CONFIG_FILE = 'config.json'
 const PROVIDER_PROFILES_DIR = 'provider-profiles'
+const MODEL_PROFILES_DIR = 'model-profiles'
 const TEMPLATES_DIR = 'templates'
 const DEFAULT_PROVIDER_PROFILE_NAME = 'default-openrouter'
+const DEFAULT_MODEL_PROFILE_NAME = 'default-openrouter-models'
 
 /** 获取指针文件路径 */
 function getPointerPath(): string {
@@ -168,6 +180,14 @@ const DEFAULT_PROVIDER_PROFILE: GlobalProviderProfile = {
   updatedAt: new Date().toISOString(),
 }
 
+const DEFAULT_MODEL_PROFILE: GlobalModelProfile = {
+  name: DEFAULT_MODEL_PROFILE_NAME,
+  models: DEFAULT_TEMPLATE_MODELS,
+  description: '默认全局 Model 配置 — OpenRouter',
+  createdAt: new Date().toISOString(),
+  updatedAt: new Date().toISOString(),
+}
+
 /**
  * 初始化全局配置目录（如果不存在）
  * 返回全局目录路径
@@ -179,6 +199,7 @@ export function initGlobalConfig(): string {
   // 创建目录结构
   mkdirSync(dir, { recursive: true })
   mkdirSync(join(dir, PROVIDER_PROFILES_DIR), { recursive: true })
+  mkdirSync(join(dir, MODEL_PROFILES_DIR), { recursive: true })
   mkdirSync(join(dir, TEMPLATES_DIR), { recursive: true })
 
   if (!existsSync(configPath)) {
@@ -209,6 +230,14 @@ export function initGlobalConfig(): string {
   if (!getProviderProfile(DEFAULT_PROVIDER_PROFILE_NAME)) {
     saveProviderProfile({
       ...DEFAULT_PROVIDER_PROFILE,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    })
+  }
+
+  if (!getModelProfile(DEFAULT_MODEL_PROFILE_NAME)) {
+    saveModelProfile({
+      ...DEFAULT_MODEL_PROFILE,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     })
@@ -265,6 +294,10 @@ function getTemplateDir(name: string): string {
 
 function getProviderProfileDir(name: string): string {
   return join(resolveGlobalDir(), PROVIDER_PROFILES_DIR, name)
+}
+
+function getModelProfileDir(name: string): string {
+  return join(resolveGlobalDir(), MODEL_PROFILES_DIR, name)
 }
 
 export function listProviderProfiles(): string[] {
@@ -330,6 +363,72 @@ export function applyProviderProfileToProject(
   writeJSON(join(projectPepapicDir, 'providers.json'), profile.providers)
   profile.lastSelectedAt = new Date().toISOString()
   saveProviderProfile(profile)
+  return true
+}
+
+export function listModelProfiles(): string[] {
+  const dir = join(resolveGlobalDir(), MODEL_PROFILES_DIR)
+  if (!existsSync(dir)) return []
+  return readdirSync(dir, { withFileTypes: true })
+    .filter((d) => d.isDirectory())
+    .map((d) => d.name)
+}
+
+export function getModelProfile(name: string): GlobalModelProfile | null {
+  const dir = getModelProfileDir(name)
+  const metaPath = join(dir, 'profile.json')
+  if (!existsSync(metaPath)) return null
+  return readJSON<GlobalModelProfile>(metaPath)
+}
+
+export function saveModelProfile(profile: GlobalModelProfile): void {
+  const dir = getModelProfileDir(profile.name)
+  mkdirSync(dir, { recursive: true })
+  profile.updatedAt = new Date().toISOString()
+  writeJSON(join(dir, 'profile.json'), profile)
+  writeJSON(join(dir, 'models.json'), profile.models)
+}
+
+export function deleteModelProfile(name: string): boolean {
+  const dir = getModelProfileDir(name)
+  if (!existsSync(dir)) return false
+  rmSync(dir, { recursive: true, force: true })
+  return true
+}
+
+export function exportProjectModelsAsProfile(
+  projectPepapicDir: string,
+  profileName: string,
+  description?: string,
+): GlobalModelProfile {
+  const models = readJSONSafe<ModelsConfig | null>(join(projectPepapicDir, 'models.json'), null)
+  if (!models) {
+    throw new Error('项目缺少 models.json，无法导出全局 Model 配置')
+  }
+
+  const existing = getModelProfile(profileName)
+  const profile: GlobalModelProfile = {
+    name: profileName,
+    models,
+    description,
+    createdAt: existing?.createdAt ?? new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+    lastSelectedAt: existing?.lastSelectedAt,
+  }
+  saveModelProfile(profile)
+  return profile
+}
+
+export function applyModelProfileToProject(
+  profileName: string,
+  projectPepapicDir: string,
+): boolean {
+  const profile = getModelProfile(profileName)
+  if (!profile) return false
+
+  writeJSON(join(projectPepapicDir, 'models.json'), profile.models)
+  profile.lastSelectedAt = new Date().toISOString()
+  saveModelProfile(profile)
   return true
 }
 
@@ -481,8 +580,10 @@ export function packConfig(outputPath: string): void {
   const config = readGlobalConfig()
   const templateNames = listTemplates()
   const providerProfileNames = listProviderProfiles()
+  const modelProfileNames = listModelProfiles()
   const templates: Record<string, ProjectTemplate> = {}
   const providerProfiles: Record<string, GlobalProviderProfile> = {}
+  const modelProfiles: Record<string, GlobalModelProfile> = {}
 
   for (const name of templateNames) {
     const t = getTemplate(name)
@@ -494,11 +595,17 @@ export function packConfig(outputPath: string): void {
     if (profile) providerProfiles[name] = profile
   }
 
+  for (const name of modelProfileNames) {
+    const profile = getModelProfile(name)
+    if (profile) modelProfiles[name] = profile
+  }
+
   const packed: PackedConfig = {
     version: '0.1.0',
     packedAt: new Date().toISOString(),
     globalConfig: config,
     providerProfiles,
+    modelProfiles,
     templates,
   }
 
@@ -520,6 +627,10 @@ export function unpackConfig(inputPath: string): void {
 
   for (const [_name, profile] of Object.entries(packed.providerProfiles ?? {})) {
     saveProviderProfile(profile)
+  }
+
+  for (const [_name, profile] of Object.entries(packed.modelProfiles ?? {})) {
+    saveModelProfile(profile)
   }
 
   // 恢复模版
@@ -557,6 +668,8 @@ export function getGlobalSummary(): {
   globalDir: string
   providerProfileCount: number
   providerProfiles: string[]
+  modelProfileCount: number
+  modelProfiles: string[]
   templateCount: number
   templates: string[]
   recentProjects: RecentProject[]
@@ -568,6 +681,8 @@ export function getGlobalSummary(): {
       globalDir: dir,
       providerProfileCount: 0,
       providerProfiles: [],
+      modelProfileCount: 0,
+      modelProfiles: [],
       templateCount: 0,
       templates: [],
       recentProjects: [],
@@ -576,11 +691,14 @@ export function getGlobalSummary(): {
   }
   const config = readGlobalConfig()
   const providerProfiles = listProviderProfiles()
+  const modelProfiles = listModelProfiles()
   const templates = listTemplates()
   return {
     globalDir: dir,
     providerProfileCount: providerProfiles.length,
     providerProfiles,
+    modelProfileCount: modelProfiles.length,
+    modelProfiles,
     templateCount: templates.length,
     templates,
     recentProjects: config.recentProjects,

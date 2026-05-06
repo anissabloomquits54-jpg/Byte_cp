@@ -11,6 +11,7 @@
  *   init → scan → align → deploy
  */
 
+import { randomBytes } from 'node:crypto'
 import { appendFileSync, existsSync, mkdirSync, writeFileSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import type { Dirent } from 'node:fs'
 import { join, basename, dirname, relative, resolve } from 'node:path'
@@ -165,6 +166,39 @@ export interface PermissionsConfig {
   workerAllowedTools: string[] | '*'
   /** 需要人工确认的 bash 命令模式 */
   dangerousPatterns: string[]
+}
+
+/** 项目级账号授权配置 — .pepapico/authorization.json */
+export interface ProjectAuthorizationBinding {
+  userId?: string
+  email?: string
+  accountLabel?: string
+  permissionNodeId: string
+  allowedInterventions?: SupervisorCapability[]
+  note?: string
+}
+
+export interface ProjectAuthorizationDefaultBinding {
+  permissionNodeId: string
+  allowedInterventions: SupervisorCapability[]
+}
+
+export interface ProjectAuthorizationDefaults {
+  localRootClient: ProjectAuthorizationDefaultBinding
+  admin: ProjectAuthorizationDefaultBinding
+  unboundUserMode: 'deny'
+}
+
+export interface ProjectAuthorizationConfig {
+  defaults: ProjectAuthorizationDefaults
+  bindings: ProjectAuthorizationBinding[]
+  codeState: ProjectAuthorizationCodeState
+}
+
+export interface ProjectAuthorizationCodeState {
+  version: number
+  secret: string
+  updatedAt: string
 }
 
 /** 项目扫描配置 — .pepapico/scan.json */
@@ -677,6 +711,8 @@ const DEFAULT_AGENTS: AgentsConfig = {
 - 当前 shell 是 Windows PowerShell；不要默认使用 Unix/GNU 参数组合，例如 ls -la、grep -R、cat -n
 - 当用户要求创建 Portal Node 时，优先使用 portal_create 工具；若工具不可用，给出精确 /portal create 命令
 - 创建 Portal Node 不需要先阅读源代码，直接依据项目 prompt 中的 Portal 操作剧本和当前 WorkTree 快照执行
+- Knowledge Graph 是 WorkTree 的持久知识层：节点 alignmentContract 记录目标、交付物、上游/下游、注意点和 checkpoint；root knowledgeGraph 汇总全树依赖、阻塞、交付和证据关系
+- 当用户问 KG 怎么用、当前状态、依赖关系或需要补全知识图谱时，优先通过 pepa_control 执行 /kg status、/kg node .、/kg scaffold .、/kg scaffold-all、/kg sync 或 /kg explain
 
 协作规则：
 - 给子 Agent 的 prompt 必须自包含，包含目标、路径、约束、可用命令和验收标准
@@ -692,6 +728,7 @@ const DEFAULT_AGENTS: AgentsConfig = {
 - 优先使用已有工具定义，不要编造不存在的工具或参数
 - 当前 shell 是 Windows PowerShell；若调用 bash 工具，请写 PowerShell 语法而不是默认套用 Unix 命令
 - 如果要提到 PepaPico CLI 命令，只能引用当前系统真实存在的命令，不要臆造命令名
+- 如果当前任务需要沉淀依赖、交付物、注意点或 checkpoint，使用 pepa_control 调用 /kg node . 查询当前节点；没有 alignmentContract 时调用 /kg scaffold . 生成草案，完成关键发现后建议 /kg sync 更新 root knowledgeGraph
 - 用中文回答`,
   defaultWatchTags: ['agent:wake'],
   autonomousDefaults: {
@@ -718,6 +755,145 @@ const DEFAULT_PERMISSIONS: PermissionsConfig = {
     'DROP TABLE', 'DROP DATABASE',
     'chmod 777', 'mkfs',
   ],
+}
+
+const SUPERVISOR_CAPABILITIES: SupervisorCapability[] = [
+  'view',
+  'pause',
+  'resume',
+  'revise-goal',
+  'update-grant',
+  'recycle',
+  'user-authorize',
+  'node-authorize',
+  'approve',
+]
+
+const SUPERVISOR_CAPABILITY_ALIASES: Record<string, SupervisorCapability> = {
+  authorize: 'user-authorize',
+}
+
+const DEFAULT_PROJECT_AUTHORIZATION: ProjectAuthorizationConfig = {
+  defaults: {
+    localRootClient: {
+      permissionNodeId: 'root',
+      allowedInterventions: [...SUPERVISOR_CAPABILITIES],
+    },
+    admin: {
+      permissionNodeId: 'root',
+      allowedInterventions: [...SUPERVISOR_CAPABILITIES],
+    },
+    unboundUserMode: 'deny',
+  },
+  bindings: [],
+  codeState: {
+    version: 1,
+    secret: '',
+    updatedAt: '',
+  },
+}
+
+export function normalizeProjectAuthorizationConfig(input: unknown): ProjectAuthorizationConfig {
+  const value = input && typeof input === 'object' ? input as Partial<ProjectAuthorizationConfig> : {}
+  return {
+    defaults: {
+      localRootClient: normalizeProjectAuthorizationDefaultBinding(
+        value.defaults?.localRootClient,
+        DEFAULT_PROJECT_AUTHORIZATION.defaults.localRootClient,
+      ),
+      admin: normalizeProjectAuthorizationDefaultBinding(
+        value.defaults?.admin,
+        DEFAULT_PROJECT_AUTHORIZATION.defaults.admin,
+      ),
+      unboundUserMode: 'deny',
+    },
+    bindings: normalizeProjectAuthorizationBindings(value.bindings),
+    codeState: normalizeProjectAuthorizationCodeState(value.codeState),
+  }
+}
+
+function normalizeProjectAuthorizationCodeState(input: unknown): ProjectAuthorizationCodeState {
+  const value = input && typeof input === 'object' ? input as Partial<ProjectAuthorizationCodeState> : {}
+  return {
+    version: typeof value.version === 'number' && Number.isInteger(value.version) && value.version > 0
+      ? value.version
+      : 1,
+    secret: typeof value.secret === 'string' && value.secret.trim()
+      ? value.secret.trim()
+      : createProjectAuthorizationSecret(),
+    updatedAt: typeof value.updatedAt === 'string' && value.updatedAt.trim()
+      ? value.updatedAt.trim()
+      : new Date().toISOString(),
+  }
+}
+
+function createProjectAuthorizationSecret(): string {
+  return randomBytes(24).toString('hex')
+}
+
+function normalizeProjectAuthorizationDefaultBinding(
+  input: unknown,
+  fallback: ProjectAuthorizationDefaultBinding,
+): ProjectAuthorizationDefaultBinding {
+  const value = input && typeof input === 'object' ? input as Partial<ProjectAuthorizationDefaultBinding> : {}
+  const permissionNodeId = typeof value.permissionNodeId === 'string' && value.permissionNodeId.trim()
+    ? value.permissionNodeId.trim()
+    : fallback.permissionNodeId
+  const normalizedInterventions = normalizeSupervisorCapabilities(value.allowedInterventions, fallback.allowedInterventions)
+  const effectiveInterventions = permissionNodeId.trim().toLowerCase() === 'root'
+    ? [...new Set([...normalizedInterventions, ...fallback.allowedInterventions])]
+    : normalizedInterventions
+  return {
+    permissionNodeId,
+    allowedInterventions: effectiveInterventions,
+  }
+}
+
+function normalizeProjectAuthorizationBindings(input: unknown): ProjectAuthorizationBinding[] {
+  if (!Array.isArray(input)) return []
+
+  const bindings = new Map<string, ProjectAuthorizationBinding>()
+  for (const entry of input) {
+    if (!entry || typeof entry !== 'object') continue
+    const value = entry as Partial<ProjectAuthorizationBinding>
+    const userId = typeof value.userId === 'string' && value.userId.trim() ? value.userId.trim() : undefined
+    const email = typeof value.email === 'string' && value.email.trim() ? value.email.trim().toLowerCase() : undefined
+    const permissionNodeId = typeof value.permissionNodeId === 'string' && value.permissionNodeId.trim()
+      ? value.permissionNodeId.trim()
+      : ''
+    if (!permissionNodeId || (!userId && !email)) continue
+
+    const key = userId ? `user:${userId}` : `email:${email}`
+    bindings.set(key, {
+      userId,
+      email,
+      accountLabel: typeof value.accountLabel === 'string' && value.accountLabel.trim() ? value.accountLabel.trim() : undefined,
+      permissionNodeId,
+      allowedInterventions: normalizeSupervisorCapabilities(value.allowedInterventions, ['view']),
+      note: typeof value.note === 'string' && value.note.trim() ? value.note.trim() : undefined,
+    })
+  }
+
+  return [...bindings.values()]
+}
+
+function normalizeSupervisorCapabilities(
+  input: unknown,
+  fallback: SupervisorCapability[],
+): SupervisorCapability[] {
+  if (!Array.isArray(input)) return [...fallback]
+  const normalized = [...new Set(
+    input
+      .map((entry) => {
+        if (typeof entry !== 'string') return null
+        const normalizedEntry = SUPERVISOR_CAPABILITY_ALIASES[entry] ?? entry
+        return SUPERVISOR_CAPABILITIES.includes(normalizedEntry as SupervisorCapability)
+          ? normalizedEntry as SupervisorCapability
+          : null
+      })
+      .filter((entry): entry is SupervisorCapability => !!entry),
+  )]
+  return normalized.length > 0 ? normalized : [...fallback]
 }
 
 const DEFAULT_SCAN: ScanConfig = {
@@ -811,6 +987,7 @@ export class PepacooWorkspace {
     this.writeConfig('collaboration.json', DEFAULT_COLLABORATION)
     this.writeConfig('agents.json', DEFAULT_AGENTS)
     this.writeConfig('permissions.json', DEFAULT_PERMISSIONS)
+    this.writeConfig('authorization.json', DEFAULT_PROJECT_AUTHORIZATION)
     this.writeConfig('scan.json', DEFAULT_SCAN)
 
     // 写入 .gitignore 建议
@@ -909,6 +1086,22 @@ memory/
 
   getPermissions(): PermissionsConfig {
     return this.readConfig<PermissionsConfig>('permissions.json')
+  }
+
+  getProjectAuthorizationConfig(): ProjectAuthorizationConfig {
+    const configPath = join(this.pepacooDir, 'authorization.json')
+    const raw = this.readConfigSafe<unknown>('authorization.json', DEFAULT_PROJECT_AUTHORIZATION)
+    const normalized = normalizeProjectAuthorizationConfig(raw)
+    if (!existsSync(configPath) || JSON.stringify(raw) !== JSON.stringify(normalized)) {
+      this.writeConfig('authorization.json', normalized)
+    }
+    return normalized
+  }
+
+  saveProjectAuthorizationConfig(config: ProjectAuthorizationConfig): ProjectAuthorizationConfig {
+    const normalized = normalizeProjectAuthorizationConfig(config)
+    this.writeConfig('authorization.json', normalized)
+    return normalized
   }
 
   getScanConfig(): ScanConfig {

@@ -1,0 +1,57 @@
+{
+  "defaults": {
+    "localRootClient": {
+      "permissionNodeId": "root",
+      "allowedInterventions": [
+        "view",
+        "pause",
+        "resume",
+        "revise-goal",
+        "update-grant",
+        "recycle",
+        "approve",
+        "user-authorize",
+        "node-authorize"
+      ]
+    },
+    "admin": {
+      "permissionNodeId": "root",
+      "allowedInterventions": [
+        "view",
+        "pause",
+        "resume",
+        "revise-goal",
+        "update-grant",
+        "recycle",
+        "approve",
+        "user-authorize",
+        "node-authorize"
+      ]
+    },
+    "unboundUserMode": "deny"
+  },
+  "bindings": [
+    {
+      "userId": "85d502d3-f593-493e-b6fe-722bf65d1dfd",
+      "email": "ppp@pp.com",
+      "accountLabel": "wudipxd",
+      "permissionNodeId": "work-root-1777894133271-2",
+      "allowedInterventions": [
+        "view",
+        "pause",
+        "resume",
+        "revise-goal",
+        "update-grant",
+        "recycle",
+        "user-authorize",
+        "approve"
+      ],
+      "note": "通过授权码绑定于 2026-05-05T15:40:47.739Z"
+    }
+  ],
+  "codeState": {
+    "version": 1,
+    "secret": "43ed5676a003e361f49f178daf3afdd6109579e1d6d06219",
+    "updatedAt": "2026-05-05T15:25:20.950Z"
+  }
+}

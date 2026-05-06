@@ -1,0 +1,151 @@
+{
+  "version": "0.1.0",
+  "id": "worktree-1778059466171-3",
+  "projectId": "D:\\Users\\hobbibean\\Documents\\micro\\mixed\\Byte_cp\\test-gomoku",
+  "name": "test-gomoku",
+  "status": "active",
+  "rootServer": {
+    "id": "root-server-1778059466165-1",
+    "name": "local-root-server",
+    "mode": "local"
+  },
+  "rootNodeId": "work-root-1778059466165-2",
+  "nodes": {
+    "work-root-1778059466165-2": {
+      "id": "work-root-1778059466165-2",
+      "name": "test-gomoku-tree-root",
+      "parentId": null,
+      "childrenIds": [],
+      "areaAgentId": "work-root-1778059466165-2",
+      "grant": {
+        "workAreaIds": [
+          "work-area-1778059466177-5"
+        ],
+        "capabilities": [
+          "read",
+          "summarize",
+          "index",
+          "write",
+          "create-task",
+          "create-agent",
+          "push-card",
+          "schedule",
+          "delegate",
+          "approve",
+          "intervene",
+          "select-model",
+          "edit-providers",
+          "edit-models"
+        ],
+        "delegateScopes": [
+          "work-area-1778059466177-5"
+        ]
+      },
+      "goal": "托管项目 test-gomoku",
+      "progress": {
+        "status": "active",
+        "percent": 0,
+        "summary": "工作树已创建",
+        "blockers": [],
+        "updatedAt": "2026-05-06T09:24:26.171Z"
+      },
+      "duties": {
+        "management": true,
+        "reporting": true,
+        "distribution": true,
+        "supervised": true
+      },
+      "supervisors": [],
+      "createdAt": "2026-05-06T09:24:26.165Z",
+      "updatedAt": "2026-05-06T09:24:26.177Z"
+    }
+  },
+  "areas": {
+    "work-area-1778059466177-5": {
+      "id": "work-area-1778059466177-5",
+      "name": "test-gomoku-workspace",
+      "resources": [
+        {
+          "type": "local-file",
+          "title": "test-gomoku",
+          "uri": "D:\\Users\\hobbibean\\Documents\\micro\\mixed\\Byte_cp\\test-gomoku",
+          "metadata": {
+            "scope": "project-root"
+          },
+          "id": "work-resource-1778059466177-6"
+        }
+      ],
+      "ownerNodeId": "work-root-1778059466165-2",
+      "goal": "项目工作目录 D:\\Users\\hobbibean\\Documents\\micro\\mixed\\Byte_cp\\test-gomoku",
+      "progress": {
+        "status": "pending",
+        "percent": 0,
+        "summary": "工作区已登记",
+        "blockers": [],
+        "updatedAt": "2026-05-06T09:24:26.177Z"
+      },
+      "evidencePolicy": {
+        "requireCitation": true
+      },
+      "metadata": {
+        "kind": "project-root-workspace"
+      },
+      "createdAt": "2026-05-06T09:24:26.177Z",
+      "updatedAt": "2026-05-06T09:24:26.177Z"
+    }
+  },
+  "providers": {
+    "api-provider-1778059466190-8": {
+      "id": "api-provider-1778059466190-8",
+      "ownerNodeId": "work-root-1778059466165-2",
+      "name": "openrouter",
+      "providerKey": "openrouter",
+      "providerType": "openrouter",
+      "source": "workspace-config",
+      "defaultModel": "anthropic/claude-sonnet-4-5",
+      "status": "active",
+      "metadata": {
+        "configuredDefault": true
+      },
+      "createdAt": "2026-05-06T09:24:26.190Z",
+      "updatedAt": "2026-05-06T09:24:26.190Z"
+    }
+  },
+  "reports": {},
+  "escalations": {},
+  "portalLinks": {},
+  "portalMessages": {},
+  "clientSessions": {},
+  "pendingInterventions": {},
+  "events": [
+    {
+      "id": "worktree-event-1778059466171-4",
+      "type": "tree_created",
+      "at": "2026-05-06T09:24:26.171Z",
+      "nodeId": "work-root-1778059466165-2",
+      "data": {
+        "projectId": "D:\\Users\\hobbibean\\Documents\\micro\\mixed\\Byte_cp\\test-gomoku"
+      }
+    },
+    {
+      "id": "worktree-event-1778059466177-7",
+      "type": "area_created",
+      "at": "2026-05-06T09:24:26.177Z",
+      "nodeId": "work-root-1778059466165-2",
+      "areaId": "work-area-1778059466177-5"
+    },
+    {
+      "id": "worktree-event-1778059466190-9",
+      "type": "provider_deployed",
+      "at": "2026-05-06T09:24:26.190Z",
+      "nodeId": "work-root-1778059466165-2",
+      "data": {
+        "providerId": "api-provider-1778059466190-8",
+        "providerKey": "openrouter",
+        "providerType": "openrouter"
+      }
+    }
+  ],
+  "createdAt": "2026-05-06T09:24:26.165Z",
+  "updatedAt": "2026-05-06T09:24:26.190Z"
+}

@@ -37,6 +37,8 @@ import type {
   ProvidersConfig,
   AgentsConfig,
   DriftGuardPluginSettings,
+  ProjectAuthorizationBinding,
+  ProjectAuthorizationConfig,
   ProjectScan,
   WorkspaceMeta,
   SerializedGoalNode,
@@ -55,8 +57,14 @@ import {
   createPortalHandshakeResponse,
   createSubAgentTool,
   inferTaskType,
+  isKnowledgeGraphSnapshot,
+  isWorkNodeAlignmentContract,
+  readKnowledgeGraphSnapshot,
+  readWorkNodeAlignment,
   registerAnthropicProvider,
   registerProvider,
+  writeKnowledgeGraphMetadata,
+  writeWorkNodeAlignmentMetadata,
 } from './index.ts'
 import { authenticateCopilot } from './provider/copilot.ts'
 import type {
@@ -68,6 +76,9 @@ import type {
   ClientSubject,
   DriftGuardConfig,
   GoalNode,
+  KnowledgeGraphEdge,
+  KnowledgeGraphNode,
+  KnowledgeGraphSnapshot,
   ModelProvider,
   PermissionRequest,
   PortalLink,
@@ -75,10 +86,15 @@ import type {
   PortalMessageDirection,
   PortalMessageStatus,
   PortalMessageType,
+  PortalNodeProperties,
+  PortalNodeRole,
   ProviderDeploymentBinding,
+  RolePermission,
+  SupervisorCapability,
   Tool,
   WorkArea,
   WorkNode,
+  WorkNodeAlignmentContract,
   WorkTreeState,
   WorkTreeAgentBinding,
   WorkTreeToolAccessBinding,
@@ -1135,26 +1151,37 @@ function initRL() {
 }
 
 function ask(prompt: string): Promise<string> {
-  return new Promise((res) => rl.question(`${C.cyan}?${C.reset} ${prompt}`, (ans) => res(ans.trim())))
+  const input = getReadlineOrThrow()
+  return new Promise((res) => input.question(`${C.cyan}?${C.reset} ${prompt}`, (ans) => res(ans.trim())))
 }
 
 function askRaw(prompt: string): Promise<string> {
-  return new Promise((res) => rl.question(prompt ? `${C.cyan}?${C.reset} ${prompt}` : `${C.cyan}|${C.reset} `, (ans) => res(ans)))
+  const input = getReadlineOrThrow()
+  return new Promise((res) => input.question(prompt ? `${C.cyan}?${C.reset} ${prompt}` : `${C.cyan}|${C.reset} `, (ans) => res(ans)))
 }
 
 async function askHidden(prompt: string): Promise<string> {
-  rl.pause()
+  const input = getReadlineOrThrow()
+  input.pause()
   try {
     return await promptHiddenInput(`${C.cyan}?${C.reset} ${prompt}`)
   } finally {
-    rl.resume()
+    input.resume()
   }
 }
 
 function confirm(prompt: string): Promise<boolean> {
-  return new Promise((res) => rl.question(`${C.yellow}?${C.reset} ${prompt} [Y/n] `, (ans) => {
+  const input = getReadlineOrThrow()
+  return new Promise((res) => input.question(`${C.yellow}?${C.reset} ${prompt} [Y/n] `, (ans) => {
     res(ans.trim().toLowerCase() !== 'n')
   }))
+}
+
+function getReadlineOrThrow(): readline.Interface {
+  if (!rl) {
+    throw new Error('当前运行模式不支持交互式输入；请使用完整的非交互命令，或在 CLI 窗口中执行该操作')
+  }
+  return rl
 }
 
 function printCommandIndex(): void {
@@ -2547,6 +2574,13 @@ function buildActualCliCommandGuidance(): string {
     '/node grant <nodeId> <path> [capability...]',
     '/node goal ai',
     '/node goal force <newGoal>',
+    '/kg status',
+    '/kg explain',
+    '/kg sync [scenario]',
+    '/kg node [nodeId|.|/|..]',
+    '/kg scaffold [nodeId|.|/|..] [objective]',
+    '/kg scaffold-all',
+    '/kg show [root|nodeId|.|/|..]',
     '/portal list',
     '/portal create <parentNodeId> <name> <goal>',
     '/portal link <nodeId> [endpoint] [remoteNodeId]',
@@ -2576,6 +2610,8 @@ function buildActualCliCommandGuidance(): string {
   lines.push('- Portal 快速创建: `/portal create . <name> <goal>` 在当前聚焦节点下创建；`/portal create / <name> <goal>` 在 root 下创建；`/portal create .. <name> <goal>` 在最近父节点下创建。')
   lines.push('- Portal 名称 `<name>` 必须是单个 token，建议 kebab-case；`<goal>` 可以是完整中文句子，会吸收后续所有参数。')
   lines.push('- Portal 创建只建立本地 portal node/link；真实 LAN 同步、远端执行与加密传输仍是后续阶段，不要声称已经完成。')
+  lines.push('- Knowledge Graph 快速使用: `/kg status` 看图谱规模，`/kg sync` 从 WorkTree/alignmentContract 重建自动 sync:* 节点，`/kg scaffold .` 给当前节点生成 alignmentContract，`/kg show root` 输出 root knowledgeGraph JSON。')
+  lines.push('- 当用户问“KG 能干什么”时，说明它是 WorkTree 的 durable knowledge layer：把节点目标、任务、上游/下游、注意点、checkpoint 和证据关系固化成 graph node/edge；Portal mailbox 只是 transport，presence 只是临时 awareness。')
   return lines.join('\n')
 }
 
@@ -2646,6 +2682,7 @@ function buildPromptProjectContext(ws: PepacooWorkspace): string {
     '- 你运行在 PepaPico REPL 中，面向当前本地项目和内置 WorkTree。',
     '- 回答与操作优先依赖当前动态上下文、真实命令清单和可用工具描述；不要为了确认 CLI 命令而先读源代码。',
     '- 当用户要求创建 Portal Node 时，优先调用 `portal_create` 工具；如果工具不可用，就给出精确 `/portal create ...` 命令。',
+    '- 当用户要求查看、同步、解释或初始化知识图谱时，优先使用 `pepa_control` 执行 `/kg status`、`/kg explain`、`/kg sync`、`/kg scaffold ...`；不要把 KG 当成只读 JSON。',
     '- 不要把 Phase 1 portal 控制面描述成真实网络同步；当前只保证本地 node/link/mailbox/handshake 状态。',
     '- 多人模式下，权威执行始终属于 tree authority；本地 helper agent 保留为未来能力，目前不提供独立载体。',
     '',
@@ -2655,6 +2692,8 @@ function buildPromptProjectContext(ws: PepacooWorkspace): string {
     `- 状态: ${meta.alignmentStatus}`,
     '',
     buildPortalOperationGuide(),
+    '',
+    buildKnowledgeGraphOperationGuide(),
   ]
 
   if (instructionSources.length > 0) {
@@ -2757,23 +2796,41 @@ function buildPortalOperationGuide(): string {
   ].join('\n')
 }
 
+function buildKnowledgeGraphOperationGuide(): string {
+  return [
+    '## Knowledge Graph 操作剧本',
+    '- KG 有两层数据：每个节点的 `metadata.alignmentContract`，以及 root 节点的 `metadata.knowledgeGraph`。',
+    '- alignmentContract 描述节点目标、交付物、上游输入、下游消费者、注意点和 checkpoint。',
+    '- root knowledgeGraph 是全树共享图谱，自动同步会生成 `sync:` 前缀节点/边，并保留人工维护的非 `sync:` 节点/边。',
+    '- 常用命令：`/kg status` 看规模，`/kg explain` 看用途，`/kg scaffold .` 初始化当前节点对齐契约，`/kg sync` 从树同步 root 图谱，`/kg node .` 看当前节点对齐摘要。',
+    '- KG 能回答：谁依赖谁、哪个节点阻塞了什么、哪些产物要投给哪个下游、哪些注意点需要持续上浮、哪些结论有证据链。',
+    '- 不要把临时在线状态或 presence 写进 evidence/KG；presence 只服务 UI。',
+  ].join('\n')
+}
+
 function formatWorkTreePromptSnapshot(kernel: WorkTreeServerKernel): string {
   const snapshot = kernel.snapshot()
   const nodes = Object.values(snapshot.nodes).slice(0, PROMPT_CONTEXT_MAX_NODES)
   const links = Object.values(snapshot.portalLinks)
   const messages = Object.values(snapshot.portalMessages)
+  const rootGraph = readKnowledgeGraphSnapshot(snapshot.nodes[snapshot.rootNodeId])
+  const alignedCount = Object.values(snapshot.nodes).filter((node) => !!readWorkNodeAlignment(node)).length
   const lines = [
     '## 当前 WorkTree 快照',
     `- Root node: ${snapshot.rootNodeId}`,
     `- Nodes: ${Object.keys(snapshot.nodes).length}`,
     `- Portal links: ${links.length}`,
     `- Portal messages: ${messages.length}`,
+    `- KG: ${rootGraph ? `${rootGraph.nodes.length} nodes / ${rootGraph.edges.length} edges` : '未生成 root knowledgeGraph'}`,
+    `- Node alignment: ${alignedCount}/${Object.keys(snapshot.nodes).length}`,
   ]
 
   for (const node of nodes) {
     const kind = typeof node.metadata?.kind === 'string' ? ` kind=${node.metadata.kind}` : ''
     const portalLinkId = typeof node.metadata?.portalLinkId === 'string' ? ` portalLink=${node.metadata.portalLinkId}` : ''
-    lines.push(`- node ${node.id}: name=${node.name} parent=${node.parentId ?? '(none)'} children=${node.childrenIds.length}${kind}${portalLinkId} goal=${node.goal}`)
+    const alignment = readWorkNodeAlignment(node)
+    const alignmentSummary = alignment ? ` alignment=on objective=${truncatePromptText(alignment.objective, 120)}` : ' alignment=off'
+    lines.push(`- node ${node.id}: name=${node.name} parent=${node.parentId ?? '(none)'} children=${node.childrenIds.length}${kind}${portalLinkId}${alignmentSummary} goal=${node.goal}`)
   }
   if (Object.keys(snapshot.nodes).length > nodes.length) {
     lines.push(`- ... ${Object.keys(snapshot.nodes).length - nodes.length} more nodes hidden; use /node list for full interactive view.`)
@@ -2918,6 +2975,8 @@ const PEPA_CONTROL_ALLOWED_COMMANDS = new Map<string, Set<string> | null>([
   ['h', null],
   ['?', null],
   ['node', new Set(['list', 'status', 'enter', 'create', 'model', 'freeze', 'pause', 'resume', 'unfreeze', 'grant', 'goal'])],
+  ['kg', new Set(['list', 'status', 'show', 'explain', 'sync', 'node', 'scaffold', 'scaffold-all', 'clear-node', 'clear-root'])],
+  ['knowledge', new Set(['list', 'status', 'show', 'explain', 'sync', 'node', 'scaffold', 'scaffold-all', 'clear-node', 'clear-root'])],
   ['portal', new Set(['list', 'create', 'link', 'send', 'messages', 'mark', 'handshake'])],
   ['model', new Set(['list', 'show'])],
   ['provider', new Set(['list', 'show'])],
@@ -2926,7 +2985,7 @@ const PEPA_CONTROL_ALLOWED_COMMANDS = new Map<string, Set<string> | null>([
 function createPepaControlTool(): Tool {
   return {
     name: 'pepa_control',
-    description: 'Execute safe, non-interactive PepaPico runtime control commands such as /node create, /node model, /node freeze, /node resume, /tree, /status, and safe /portal commands. Use this instead of asking the user to type CLI commands.',
+    description: 'Execute safe, non-interactive PepaPico runtime control commands such as /node create, /node model, /node freeze, /node resume, /tree, /status, /kg sync, /kg scaffold, and safe /portal commands. Use this instead of asking the user to type CLI commands.',
     readOnly: false,
     tags: ['pepapico', 'runtime', 'control'],
     inputSchema: {
@@ -3127,6 +3186,1436 @@ function createTreeAuthorityBinding(): AgentAuthorityBinding {
   }
 }
 
+const AUTHORIZATION_CODE_CAPABILITIES: SupervisorCapability[] = [
+  'view',
+  'pause',
+  'resume',
+  'revise-goal',
+  'update-grant',
+  'recycle',
+  'user-authorize',
+  'node-authorize',
+  'approve',
+]
+
+const NODE_AGENT_PERMISSION_TOOLS = ['bash', 'file_write', 'web_fetch'] as const
+
+interface StoredNodeAgentPermissionPolicy {
+  deniedTools?: string[]
+  canCreateChild?: boolean
+  approvalPolicy?: PepaNodeApprovalPolicy
+}
+
+interface AuthorizationCodePayload {
+  version: number
+  permissionNodeId: string
+  allowedInterventions: SupervisorCapability[]
+  issuedAt: string
+  issuedBy: string
+}
+
+function createUnauthorizedCliAuthorization(
+  accountId: string,
+  accountLabel: string,
+  role: string | null,
+  source: CliProjectAuthorization['source'],
+  reason: string,
+): CliProjectAuthorization {
+  return {
+    accountId,
+    accountLabel,
+    role,
+    authorized: false,
+    source,
+    permissionNodeId: null,
+    permissionNodeLabel: '未授权',
+    allowedInterventions: [],
+    reason,
+  }
+}
+
+function resolveProjectAuthorizationNodeId(rawNodeId: string): string | null {
+  if (!session) return null
+  const normalized = rawNodeId.trim().toLowerCase()
+  if (!normalized) return null
+  if (normalized === 'root' || normalized === '/') return session.workTreeKernel.getRootNode().id
+  return session.workTreeKernel.getNode(rawNodeId.trim())?.id ?? null
+}
+
+function buildCliAuthorizationFromBinding(
+  source: CliProjectAuthorization['source'],
+  binding: Pick<ProjectAuthorizationBinding, 'permissionNodeId' | 'allowedInterventions' | 'accountLabel'>,
+  accountId: string,
+  accountLabel: string,
+  role: string | null,
+): CliProjectAuthorization {
+  const resolvedNodeId = resolveProjectAuthorizationNodeId(binding.permissionNodeId)
+  if (!session || !resolvedNodeId) {
+    return createUnauthorizedCliAuthorization(
+      accountId,
+      binding.accountLabel ?? accountLabel,
+      role,
+      'invalid-binding',
+      `项目授权引用了不存在的节点: ${binding.permissionNodeId}`,
+    )
+  }
+
+  const permissionNode = session.workTreeKernel.getNode(resolvedNodeId)
+  if (!permissionNode) {
+    return createUnauthorizedCliAuthorization(
+      accountId,
+      binding.accountLabel ?? accountLabel,
+      role,
+      'invalid-binding',
+      `项目授权引用了不存在的节点: ${binding.permissionNodeId}`,
+    )
+  }
+
+  const isFullAuthority = isFullAuthorityNode(session.workTreeKernel, permissionNode)
+  return {
+    accountId,
+    accountLabel: binding.accountLabel ?? accountLabel,
+    role,
+    authorized: true,
+    source,
+    permissionNodeId: permissionNode.id,
+    permissionNodeLabel: isFullAuthority ? 'root' : getWorkNodeLabel(permissionNode),
+    allowedInterventions: isFullAuthority
+      ? [...AUTHORIZATION_CODE_CAPABILITIES]
+      : [...(binding.allowedInterventions ?? ['view'])],
+  }
+}
+
+function matchProjectAuthorizationBinding(
+  config: ProjectAuthorizationConfig,
+  user: AuthUser,
+): ProjectAuthorizationBinding | null {
+  const userIdMatch = config.bindings.find((binding) => binding.userId === user.id)
+  if (userIdMatch) return userIdMatch
+  const normalizedEmail = user.email.trim().toLowerCase()
+  return config.bindings.find((binding) => binding.email === normalizedEmail) ?? null
+}
+
+function isCliAuthorizationFullAuthority(authorization: CliProjectAuthorization | null | undefined): boolean {
+  if (!session || !authorization?.authorized || !authorization.permissionNodeId) return false
+  const permissionNode = session.workTreeKernel.getNode(authorization.permissionNodeId)
+  return !!permissionNode && isFullAuthorityNode(session.workTreeKernel, permissionNode)
+}
+
+function canCliAuthorizationProvideCodes(authorization: CliProjectAuthorization | null | undefined): boolean {
+  if (!authorization?.authorized) return false
+  return isCliAuthorizationFullAuthority(authorization) || authorization.allowedInterventions.includes('user-authorize')
+}
+
+function canCliAuthorizationRefreshCodes(authorization: CliProjectAuthorization | null | undefined): boolean {
+  return isCliAuthorizationFullAuthority(authorization)
+}
+
+function normalizeAuthorizationCodeInterventions(
+  requested: SupervisorCapability[] | undefined,
+  authorization: CliProjectAuthorization,
+): SupervisorCapability[] {
+  const available = isCliAuthorizationFullAuthority(authorization)
+    ? AUTHORIZATION_CODE_CAPABILITIES
+    : AUTHORIZATION_CODE_CAPABILITIES.filter((capability) => authorization.allowedInterventions.includes(capability))
+  const requestedSet = new Set(requested ?? ['view'])
+  const normalized = available.filter((capability) => requestedSet.has(capability))
+  return normalized.length > 0 ? normalized : ['view']
+}
+
+function signAuthorizationCodePayload(payloadEncoded: string, secret: string): string {
+  return createHash('sha256')
+    .update(`${secret}:${payloadEncoded}`)
+    .digest('hex')
+}
+
+function encodeAuthorizationCode(payload: AuthorizationCodePayload, secret: string): string {
+  const payloadEncoded = Buffer.from(JSON.stringify(payload), 'utf-8').toString('base64url')
+  const signature = signAuthorizationCodePayload(payloadEncoded, secret)
+  return `pepa-auth.${payload.version}.${payloadEncoded}.${signature}`
+}
+
+function decodeAuthorizationCode(code: string, secret: string, expectedVersion: number): AuthorizationCodePayload {
+  const trimmed = code.trim()
+  const parts = trimmed.split('.')
+  if (parts.length !== 4 || parts[0] !== 'pepa-auth') throw new Error('授权码格式无效')
+  const version = Number.parseInt(parts[1] ?? '', 10)
+  if (!Number.isInteger(version) || version <= 0) throw new Error('授权码版本无效')
+  if (version !== expectedVersion) throw new Error('授权码已过期，请让 root 用户刷新后重新签发')
+  const payloadEncoded = parts[2] ?? ''
+  const signature = parts[3] ?? ''
+  if (signAuthorizationCodePayload(payloadEncoded, secret) !== signature) throw new Error('授权码签名无效')
+  let payload: AuthorizationCodePayload
+  try {
+    payload = JSON.parse(Buffer.from(payloadEncoded, 'base64url').toString('utf-8')) as AuthorizationCodePayload
+  } catch {
+    throw new Error('授权码内容损坏')
+  }
+  if (payload.version !== expectedVersion) throw new Error('授权码版本不匹配')
+  const resolvedNodeId = resolveProjectAuthorizationNodeId(payload.permissionNodeId)
+  if (!resolvedNodeId) throw new Error(`授权码引用了不存在的节点: ${payload.permissionNodeId}`)
+  return {
+    ...payload,
+    permissionNodeId: resolvedNodeId,
+    allowedInterventions: normalizeAuthorizationCodeInterventions(payload.allowedInterventions, {
+      accountId: 'code',
+      accountLabel: 'code',
+      role: null,
+      authorized: true,
+      source: 'project-binding',
+      permissionNodeId: resolvedNodeId,
+      permissionNodeLabel: resolvedNodeId,
+      allowedInterventions: AUTHORIZATION_CODE_CAPABILITIES,
+    }),
+  }
+}
+
+function buildNodeAuthorizationStatus(targetNode: WorkNode): PepaNodeAuthorizationStatus {
+  if (!session) throw new Error('无活跃 PepaPico runtime session')
+  const authorization = getCurrentCliAuthorization() ?? resolveCurrentCliProjectAuthorization()
+  const config = session.ws.getProjectAuthorizationConfig()
+  return {
+    nodeId: targetNode.id,
+    nodeName: targetNode.name,
+    accountId: authorization.accountId,
+    accountLabel: authorization.accountLabel,
+    permissionNodeId: authorization.permissionNodeId,
+    permissionNodeLabel: authorization.permissionNodeLabel,
+    accountAuthorized: authorization.authorized,
+    accountAuthorizationReason: authorization.reason ?? null,
+    canApplyCode: !isCliAuthorizationFullAuthority(authorization),
+    canGenerateCode: canCliAuthorizationProvideCodes(authorization)
+      && !!authorization.permissionNodeId
+      && isNodeSelfOrDescendantOf(targetNode.id, authorization.permissionNodeId),
+    canRefreshCodes: canCliAuthorizationRefreshCodes(authorization),
+    canSelectModel: canCliPermissionNodeSelectModelForNode(targetNode),
+    codeVersion: config.codeState.version,
+    availableInterventions: isCliAuthorizationFullAuthority(authorization)
+      ? [...AUTHORIZATION_CODE_CAPABILITIES]
+      : AUTHORIZATION_CODE_CAPABILITIES.filter((capability) => authorization.allowedInterventions.includes(capability)),
+  }
+}
+
+export function managePepaPicoNodeAuthorization(input: {
+  action: 'describe' | 'apply-code' | 'generate-code' | 'refresh-codes'
+  nodeId: string
+  code?: string
+  allowedInterventions?: SupervisorCapability[]
+}): PepaNodeAuthorizationResult {
+  if (!session) throw new Error('无活跃 PepaPico runtime session')
+  const targetNode = session.workTreeKernel.getNode(input.nodeId)
+  if (!targetNode) throw new Error(`目标节点不存在: ${input.nodeId}`)
+  const authorization = getCurrentCliAuthorization() ?? resolveCurrentCliProjectAuthorization()
+  const config = session.ws.getProjectAuthorizationConfig()
+
+  if (input.action === 'describe') {
+    return {
+      snapshot: createPepaPicoRuntimeSnapshot(),
+      status: buildNodeAuthorizationStatus(targetNode),
+    }
+  }
+
+  if (input.action === 'refresh-codes') {
+    if (!canCliAuthorizationRefreshCodes(authorization)) {
+      throw new Error('只有 root 权限账号可以刷新授权码')
+    }
+    const nextConfig: ProjectAuthorizationConfig = {
+      ...config,
+      codeState: {
+        version: config.codeState.version + 1,
+        secret: randomBytes(24).toString('hex'),
+        updatedAt: new Date().toISOString(),
+      },
+    }
+    session.ws.saveProjectAuthorizationConfig(nextConfig)
+    currentCliAuthorization = null
+    syncSessionRuntimeIdentity()
+    return {
+      snapshot: createPepaPicoRuntimeSnapshot(),
+      status: buildNodeAuthorizationStatus(targetNode),
+      message: `已刷新项目授权码到 v${nextConfig.codeState.version}，旧授权码立即失效`,
+    }
+  }
+
+  if (input.action === 'generate-code') {
+    if (!canCliAuthorizationProvideCodes(authorization)) {
+      throw new Error('当前账号没有提供授权码的权限')
+    }
+    if (!authorization.permissionNodeId || !isNodeSelfOrDescendantOf(targetNode.id, authorization.permissionNodeId)) {
+      throw new Error('当前账号不能为超出自身权限范围的节点签发授权码')
+    }
+    const allowedInterventions = normalizeAuthorizationCodeInterventions(input.allowedInterventions, authorization)
+    const payload: AuthorizationCodePayload = {
+      version: config.codeState.version,
+      permissionNodeId: targetNode.id,
+      allowedInterventions,
+      issuedAt: new Date().toISOString(),
+      issuedBy: authorization.accountId,
+    }
+    return {
+      snapshot: createPepaPicoRuntimeSnapshot(),
+      status: buildNodeAuthorizationStatus(targetNode),
+      message: `已为节点 ${targetNode.name} 生成授权码`,
+      generatedCode: encodeAuthorizationCode(payload, config.codeState.secret),
+    }
+  }
+
+  if (input.action === 'apply-code') {
+    if (isCliAuthorizationFullAuthority(authorization)) {
+      return {
+        snapshot: createPepaPicoRuntimeSnapshot(),
+        status: buildNodeAuthorizationStatus(targetNode),
+        message: 'root 权限账号本身已全权，授权码不会改变其现有权限',
+      }
+    }
+    const user = getCurrentRuntimeUser()
+    if (!user) throw new Error('请先登录账号再输入授权码')
+    const code = input.code?.trim()
+    if (!code) throw new Error('请输入授权码')
+    const payload = decodeAuthorizationCode(code, config.codeState.secret, config.codeState.version)
+    const bindings = config.bindings.filter((binding) => binding.userId !== user.id && binding.email !== user.email.trim().toLowerCase())
+    bindings.push({
+      userId: user.id,
+      email: user.email,
+      accountLabel: user.displayName,
+      permissionNodeId: payload.permissionNodeId,
+      allowedInterventions: payload.allowedInterventions,
+      note: `通过授权码绑定于 ${payload.issuedAt}`,
+    })
+    session.ws.saveProjectAuthorizationConfig({
+      ...config,
+      bindings,
+    })
+    currentCliAuthorization = null
+    syncSessionRuntimeIdentity()
+    saveCurrentSessionSnapshot()
+    const reboundNode = session.workTreeKernel.getNode(payload.permissionNodeId) ?? targetNode
+    return {
+      snapshot: createPepaPicoRuntimeSnapshot(),
+      status: buildNodeAuthorizationStatus(reboundNode),
+      message: `已保存授权码对应的权限，当前账号现绑定到节点 ${reboundNode.name}`,
+    }
+  }
+
+  throw new Error(`未知授权动作: ${input.action}`)
+}
+
+export async function managePepaPicoNodeEditor(input: {
+  action: 'describe-node' | 'describe-create-child' | 'apply-node' | 'create-child' | 'add-work-area' | 'portal-handshake-start' | 'portal-handshake-response' | 'portal-handshake-verify'
+  nodeId: string
+  name?: string
+  goal?: string
+  modelId?: string
+  agentName?: string
+  workAreaId?: string
+  workAreaIds?: string[]
+  workAreaPath?: string
+  capabilities?: Capability[]
+  allowBash?: boolean
+  allowFileWrite?: boolean
+  allowWebFetch?: boolean
+  canCreateChild?: boolean
+  approvalPolicy?: PepaNodeApprovalPolicy
+  portalEnabled?: boolean
+  portalIp?: string
+  portalPort?: number | null
+  portalHandshakeId?: string
+  portalHandshakeMinutes?: number
+  portalHandshakeLinkId?: string
+  portalHandshakeChallenge?: string
+  portalHandshakeResponse?: string
+  portalSharedSecret?: string
+  portalAuthorizationCode?: string
+  portalMailboxSize?: number
+  portalLocalRole?: PortalNodeRole
+}): Promise<PepaNodeEditorResult> {
+  if (!session) throw new Error('无活跃 PepaPico runtime session')
+  const targetNode = session.workTreeKernel.getNode(input.nodeId)
+  if (!targetNode) throw new Error(`目标节点不存在: ${input.nodeId}`)
+
+  if (input.action === 'describe-node') {
+    return {
+      snapshot: createPepaPicoRuntimeSnapshot(),
+      status: buildNodeEditorStatus(targetNode, 'modify'),
+    }
+  }
+
+  if (input.action === 'describe-create-child') {
+    return {
+      snapshot: createPepaPicoRuntimeSnapshot(),
+      status: buildNodeEditorStatus(targetNode, 'create-child'),
+    }
+  }
+
+  if (input.action === 'create-child') {
+    if (!canCliPermissionNodeCreateChildForNode(targetNode)) {
+      throw new Error(`当前用户没有在节点 ${targetNode.name} 下创建子节点的权限`)
+    }
+    const name = normalizeNodeEditorNameToken(input.name ?? '')
+    const goal = String(input.goal ?? '').trim()
+    if (!name || !goal) throw new Error('创建子节点需要名称和目标')
+    const requestedAreaIds = uniqueStringValues([
+      ...(Array.isArray(input.workAreaIds) ? input.workAreaIds : []),
+      ...(input.workAreaId ? [input.workAreaId] : []),
+    ])
+    const editableAreas = resolveEditableAreasForNode(targetNode)
+    const selectedAreas = requestedAreaIds.length > 0
+      ? editableAreas.filter((area) => requestedAreaIds.includes(area.id))
+      : []
+    const activeArea = selectedAreas[0] ?? resolveEditableWorkAreaForNode(targetNode, input.workAreaId)
+    if (!activeArea) throw new Error(`当前用户无法在节点 ${targetNode.name} 下选择可用工作区`)
+    const portal = normalizeNodePortalPropertiesInput(input, null)
+    const created = await createChildNodeUnderParent({
+      parentNode: targetNode,
+      activeArea,
+      grantedAreas: selectedAreas,
+      name,
+      goal,
+      agentName: input.agentName,
+      modelId: input.modelId,
+      portal: portal.enabled ? portal : undefined,
+    })
+    return {
+      snapshot: createPepaPicoRuntimeSnapshot(),
+      status: buildNodeEditorStatus(created, 'modify'),
+      message: `已创建子节点 ${created.name}`,
+    }
+  }
+
+  if (input.action === 'add-work-area') {
+    if (!canCliPermissionNodeAddWorkAreaForNode(targetNode)) {
+      throw new Error(`当前用户没有为节点 ${targetNode.name} 增加本地工作区的权限`)
+    }
+    const requestedPath = String(input.workAreaPath ?? '').trim()
+    if (!requestedPath) throw new Error('增加工作区需要提供本地目录路径')
+    const addedArea = addLocalWorkAreaToNodeFromEditor(targetNode, requestedPath)
+    return {
+      snapshot: createPepaPicoRuntimeSnapshot(),
+      status: buildNodeEditorStatus(session.workTreeKernel.getNode(targetNode.id) ?? targetNode, 'modify'),
+      message: `已把目录 ${addedArea.name} 加入节点 ${targetNode.name} 的工作区授权`,
+    }
+  }
+
+  if (input.action === 'portal-handshake-start') {
+    if (!canCliPermissionNodeAuthorizeAgentForNode(targetNode)) {
+      throw new Error(`当前用户没有修改节点 ${targetNode.name} Portal 属性的权限`)
+    }
+    const link = resolveNodePortalLinkForHandshake(targetNode)
+    const minutes = input.portalHandshakeMinutes ?? 10
+    if (!Number.isInteger(minutes) || minutes <= 0 || minutes > 24 * 60) {
+      throw new Error('握手有效期必须是 1-1440 分钟')
+    }
+    const handshake = session.workTreeKernel.startPortalHandshake(link.id, { ttlMs: minutes * 60 * 1000 })
+    return {
+      snapshot: createPepaPicoRuntimeSnapshot(),
+      status: buildNodeEditorStatus(session.workTreeKernel.getNode(targetNode.id) ?? targetNode, 'modify'),
+      message: `已启动 Portal 握手 ${handshake.id}`,
+      portalHandshake: {
+        action: 'start',
+        linkId: link.id,
+        challenge: handshake.challenge,
+        expiresAt: handshake.expiresAt,
+        status: handshake.status,
+      },
+    }
+  }
+
+  if (input.action === 'portal-handshake-response') {
+    const linkId = String(input.portalHandshakeLinkId ?? '').trim()
+    const challenge = String(input.portalHandshakeChallenge ?? '').trim()
+    const sharedSecret = String(input.portalSharedSecret ?? '').trim()
+    if (!linkId) throw new Error('生成 response 需要提供对端 Link ID')
+    if (!challenge) throw new Error('生成 response 需要提供 challenge')
+    if (!sharedSecret) throw new Error('生成 response 需要输入共享口令')
+    const response = createPortalHandshakeResponse(linkId, challenge, sharedSecret)
+    return {
+      snapshot: createPepaPicoRuntimeSnapshot(),
+      status: buildNodeEditorStatus(session.workTreeKernel.getNode(targetNode.id) ?? targetNode, 'modify'),
+      message: '已生成 Portal 握手 response',
+      portalHandshake: {
+        action: 'response',
+        linkId,
+        challenge,
+        response,
+      },
+    }
+  }
+
+  if (input.action === 'portal-handshake-verify') {
+    if (!canCliPermissionNodeAuthorizeAgentForNode(targetNode)) {
+      throw new Error(`当前用户没有修改节点 ${targetNode.name} Portal 属性的权限`)
+    }
+    const link = resolveNodePortalLinkForHandshake(targetNode)
+    const response = String(input.portalHandshakeResponse ?? '').trim()
+    const sharedSecret = String(input.portalSharedSecret ?? '').trim()
+    if (!response) throw new Error('校验握手需要提供 response')
+    if (!sharedSecret) throw new Error('校验握手需要输入共享口令')
+    const handshake = session.workTreeKernel.verifyPortalHandshake(link.id, { response, sharedSecret })
+    return {
+      snapshot: createPepaPicoRuntimeSnapshot(),
+      status: buildNodeEditorStatus(session.workTreeKernel.getNode(targetNode.id) ?? targetNode, 'modify'),
+      message: handshake.status === 'verified'
+        ? `Portal Link ${link.id} 已激活`
+        : `Portal 握手未通过: ${handshake.status}${handshake.rejectedReason ? ` (${handshake.rejectedReason})` : ''}`,
+      portalHandshake: {
+        action: 'verify',
+        linkId: link.id,
+        status: handshake.status,
+        rejectedReason: handshake.rejectedReason,
+      },
+    }
+  }
+
+  let changed = false
+  const messages: string[] = []
+
+  const nextGoal = typeof input.goal === 'string' ? input.goal.trim() : undefined
+  if (nextGoal !== undefined && nextGoal !== targetNode.goal) {
+    if (!canCliPermissionNodeReviseGoalForNode(targetNode)) {
+      throw new Error(`当前用户没有修改节点 ${targetNode.name} 目标的权限`)
+    }
+    if (!nextGoal) throw new Error('节点目标不能为空')
+    if (applyNodeGoalRevision(targetNode, nextGoal, '桌面节点配置修改目标')) {
+      changed = true
+      messages.push('目标')
+    }
+  }
+
+  const nextModelId = typeof input.modelId === 'string' ? input.modelId.trim() : undefined
+  const currentModelId = getStoredNodeModelId(targetNode) ?? getAgentAssignedModelId(resolveAgentForWorkNode(targetNode) ?? session.coordinator)
+  if (nextModelId !== undefined && nextModelId && nextModelId !== currentModelId) {
+    if (!canCliPermissionNodeSelectModelForNode(targetNode)) {
+      throw new Error(`当前用户没有修改节点 ${targetNode.name} 模型的权限`)
+    }
+    await applyNodeModelChange(targetNode, nextModelId)
+    changed = true
+    messages.push('模型')
+  }
+
+  const wantsNodeAuthorizationChange = input.workAreaIds !== undefined
+    || input.capabilities !== undefined
+    || input.allowBash !== undefined
+    || input.allowFileWrite !== undefined
+    || input.allowWebFetch !== undefined
+    || input.canCreateChild !== undefined
+    || input.approvalPolicy !== undefined
+  if (wantsNodeAuthorizationChange) {
+    if (!canCliPermissionNodeAuthorizeAgentForNode(targetNode)) {
+      throw new Error(`当前用户没有修改节点 ${targetNode.name} 代理权限的权限`)
+    }
+    applyNodeAuthorizationFromEditor(targetNode, input)
+    changed = true
+    messages.push('节点授权')
+  }
+
+  const wantsPortalChange = input.portalEnabled !== undefined
+    || input.portalIp !== undefined
+    || input.portalPort !== undefined
+    || input.portalHandshakeId !== undefined
+    || input.portalAuthorizationCode !== undefined
+    || input.portalMailboxSize !== undefined
+    || input.portalLocalRole !== undefined
+  if (wantsPortalChange) {
+    if (!canCliPermissionNodeAuthorizeAgentForNode(targetNode)) {
+      throw new Error(`当前用户没有修改节点 ${targetNode.name} Portal 属性的权限`)
+    }
+    const currentPortal = resolveNodePortalState(targetNode)
+    const nextPortal = normalizeNodePortalPropertiesInput(input, currentPortal)
+    applyNodePortalState(targetNode, nextPortal)
+    changed = true
+    messages.push('Portal')
+  }
+
+  return {
+    snapshot: createPepaPicoRuntimeSnapshot(),
+    status: buildNodeEditorStatus(session.workTreeKernel.getNode(targetNode.id) ?? targetNode, 'modify'),
+    message: changed ? `已更新${messages.join('、')}` : '没有需要更新的内容',
+  }
+}
+
+const KNOWLEDGE_GRAPH_SYNC_SOURCE = 'alignment-sync'
+const KNOWLEDGE_GRAPH_DEFAULT_VERSION = '0.1.0'
+
+export function managePepaPicoKnowledgeGraph(input: {
+  action: 'save-node-alignment' | 'save-root-graph' | 'sync-graph-from-tree'
+  nodeId?: string
+  alignment?: WorkNodeAlignmentContract | null
+  graph?: KnowledgeGraphSnapshot | null
+  scenario?: string
+}): PepaKnowledgeGraphResult {
+  if (!session) throw new Error('无活跃 PepaPico runtime session')
+  const rootNode = session.workTreeKernel.getRootNode()
+
+  if (input.action === 'save-node-alignment') {
+    const nodeId = typeof input.nodeId === 'string' ? input.nodeId.trim() : ''
+    if (!nodeId) throw new Error('保存节点对齐需要 nodeId')
+    const targetNode = session.workTreeKernel.getNode(nodeId)
+    if (!targetNode) throw new Error(`目标节点不存在: ${nodeId}`)
+    if (!canCliPermissionNodeReviseGoalForNode(targetNode) && !canCliPermissionNodeAuthorizeAgentForNode(targetNode)) {
+      throw new Error(`当前用户没有修改节点 ${targetNode.name} 对齐契约的权限`)
+    }
+    const alignment = normalizeKnowledgeAlignmentInput(targetNode, input.alignment ?? null)
+    const metadata = writeWorkNodeAlignmentMetadata(targetNode.metadata, alignment)
+    session.workTreeKernel.replaceNodeMetadata(targetNode.id, metadata)
+    saveCurrentSessionSnapshot()
+    return {
+      snapshot: createPepaPicoRuntimeSnapshot(),
+      message: alignment
+        ? `已保存节点 ${targetNode.name} 的 alignmentContract`
+        : `已清空节点 ${targetNode.name} 的 alignmentContract`,
+    }
+  }
+
+  if (!canCliPermissionNodeReviseGoalForNode(rootNode) && !canCliPermissionNodeAuthorizeAgentForNode(rootNode)) {
+    throw new Error('当前用户没有修改 root 知识图谱的权限')
+  }
+
+  if (input.action === 'save-root-graph') {
+    const graph = normalizeKnowledgeGraphInput(rootNode, input.graph ?? null)
+    const metadata = writeKnowledgeGraphMetadata(rootNode.metadata, graph)
+    session.workTreeKernel.replaceNodeMetadata(rootNode.id, metadata)
+    saveCurrentSessionSnapshot()
+    return {
+      snapshot: createPepaPicoRuntimeSnapshot(),
+      message: graph
+        ? `已保存 root 节点的 knowledgeGraph，包含 ${graph.nodes.length} 个节点 / ${graph.edges.length} 条边`
+        : '已清空 root 节点的 knowledgeGraph',
+    }
+  }
+
+  if (input.action === 'sync-graph-from-tree') {
+    const graph = buildKnowledgeGraphFromWorkTree(rootNode, input.scenario)
+    const metadata = writeKnowledgeGraphMetadata(rootNode.metadata, graph)
+    session.workTreeKernel.replaceNodeMetadata(rootNode.id, metadata)
+    saveCurrentSessionSnapshot()
+    return {
+      snapshot: createPepaPicoRuntimeSnapshot(),
+      message: `已按当前 WorkTree 同步知识图谱：${graph.nodes.length} 个节点 / ${graph.edges.length} 条边`,
+    }
+  }
+
+  throw new Error(`未知知识图谱动作: ${input.action}`)
+}
+
+function normalizeKnowledgeAlignmentInput(
+  targetNode: WorkNode,
+  alignment: WorkNodeAlignmentContract | null,
+): WorkNodeAlignmentContract | null {
+  if (alignment === null) return null
+  if (!isPlainRecord(alignment)) throw new Error('alignmentContract 必须是 JSON object 或 null')
+
+  const taskInput: Record<string, unknown> = isPlainRecord(alignment.task) ? alignment.task : {}
+  const nextAlignment: WorkNodeAlignmentContract = {
+    version: normalizeFilledString(alignment.version, KNOWLEDGE_GRAPH_DEFAULT_VERSION),
+    scenario: normalizeFilledString(alignment.scenario, targetNode.goal || targetNode.name),
+    nodeId: targetNode.id,
+    objective: normalizeFilledString(alignment.objective, targetNode.goal || targetNode.name),
+    task: {
+      summary: normalizeFilledString(taskInput.summary, targetNode.goal || targetNode.name),
+      deliverables: pickStringList(taskInput.deliverables),
+      upstreamInputs: pickStringList(taskInput.upstreamInputs),
+      downstreamConsumers: pickStringList(taskInput.downstreamConsumers),
+      definitionOfDone: pickOptionalStringList(taskInput.definitionOfDone),
+      relatedGraphNodeIds: pickOptionalStringList(taskInput.relatedGraphNodeIds),
+      metadata: cloneOptionalRecord(taskInput.metadata),
+    },
+    attentionPoints: Array.isArray(alignment.attentionPoints)
+      ? alignment.attentionPoints.map((entry, index) => normalizeKnowledgeAttentionPoint(entry, index))
+      : [],
+    checkpoints: Array.isArray(alignment.checkpoints)
+      ? alignment.checkpoints.map((entry, index) => normalizeKnowledgeCheckpoint(entry, index, targetNode.id))
+      : [],
+    updatedAt: new Date().toISOString(),
+    metadata: cloneOptionalRecord(alignment.metadata),
+  }
+
+  if (!isWorkNodeAlignmentContract(nextAlignment)) {
+    throw new Error('alignmentContract 结构无效，请至少提供 objective、task、attentionPoints、checkpoints')
+  }
+  return nextAlignment
+}
+
+function normalizeKnowledgeAttentionPoint(
+  value: WorkNodeAlignmentContract['attentionPoints'][number],
+  index: number,
+): WorkNodeAlignmentContract['attentionPoints'][number] {
+  if (!isPlainRecord(value)) throw new Error(`attentionPoints[${index}] 必须是 object`)
+  const severity = value.severity === 'info' || value.severity === 'watch' || value.severity === 'risk' || value.severity === 'blocker'
+    ? value.severity
+    : 'watch'
+  return {
+    id: normalizeFilledString(value.id, `attention-${index + 1}`),
+    title: normalizeFilledString(value.title, `Attention ${index + 1}`),
+    severity,
+    summary: normalizeOptionalString(value.summary),
+    triggers: pickOptionalStringList(value.triggers),
+    requiredActions: pickOptionalStringList(value.requiredActions),
+    relatedNodeIds: pickOptionalStringList(value.relatedNodeIds),
+    relatedAreaIds: pickOptionalStringList(value.relatedAreaIds),
+    evidenceRefs: pickOptionalEvidenceRefs(value.evidenceRefs),
+    metadata: cloneOptionalRecord(value.metadata),
+  }
+}
+
+function normalizeKnowledgeCheckpoint(
+  value: WorkNodeAlignmentContract['checkpoints'][number],
+  index: number,
+  fallbackProducerNodeId: string,
+): WorkNodeAlignmentContract['checkpoints'][number] {
+  if (!isPlainRecord(value)) throw new Error(`checkpoints[${index}] 必须是 object`)
+  const cadence = value.cadence === 'manual' || value.cadence === 'event' || value.cadence === 'daily' || value.cadence === 'weekly'
+    ? value.cadence
+    : 'manual'
+  return {
+    id: normalizeFilledString(value.id, `checkpoint-${index + 1}`),
+    title: normalizeFilledString(value.title, `Checkpoint ${index + 1}`),
+    cadence,
+    producerNodeId: normalizeFilledString(value.producerNodeId, fallbackProducerNodeId),
+    consumerNodeIds: pickStringList(value.consumerNodeIds),
+    requiredArtifacts: pickOptionalStringList(value.requiredArtifacts),
+    blockedByAttentionIds: pickOptionalStringList(value.blockedByAttentionIds),
+    metadata: cloneOptionalRecord(value.metadata),
+  }
+}
+
+function normalizeKnowledgeGraphInput(
+  rootNode: WorkNode,
+  graph: KnowledgeGraphSnapshot | null,
+): KnowledgeGraphSnapshot | null {
+  if (graph === null) return null
+  if (!isPlainRecord(graph)) throw new Error('knowledgeGraph 必须是 JSON object 或 null')
+  const nextGraph: KnowledgeGraphSnapshot = {
+    version: normalizeFilledString(graph.version, KNOWLEDGE_GRAPH_DEFAULT_VERSION),
+    scenario: normalizeFilledString(graph.scenario, rootNode.goal || rootNode.name),
+    nodes: Array.isArray(graph.nodes)
+      ? graph.nodes.map((entry, index) => normalizeKnowledgeGraphNodeInput(entry, index))
+      : [],
+    edges: Array.isArray(graph.edges)
+      ? graph.edges.map((entry, index) => normalizeKnowledgeGraphEdgeInput(entry, index))
+      : [],
+    updatedAt: new Date().toISOString(),
+    metadata: cloneOptionalRecord(graph.metadata),
+  }
+
+  if (!isKnowledgeGraphSnapshot(nextGraph)) {
+    throw new Error('knowledgeGraph 结构无效，请检查 nodes/edges 字段')
+  }
+  return nextGraph
+}
+
+function normalizeKnowledgeGraphNodeInput(
+  value: KnowledgeGraphNode,
+  index: number,
+): KnowledgeGraphNode {
+  if (!isPlainRecord(value)) throw new Error(`knowledgeGraph.nodes[${index}] 必须是 object`)
+  const kind = isKnowledgeGraphNodeKind(value.kind) ? value.kind : 'task'
+  return {
+    id: normalizeFilledString(value.id, `graph-node-${index + 1}`),
+    kind,
+    title: normalizeFilledString(value.title, `Graph Node ${index + 1}`),
+    summary: normalizeOptionalString(value.summary),
+    status: normalizeKnowledgeGraphStatus(value.status),
+    sourceNodeId: normalizeOptionalString(value.sourceNodeId),
+    sourceAreaId: normalizeOptionalString(value.sourceAreaId),
+    evidenceRefs: pickOptionalEvidenceRefs(value.evidenceRefs),
+    tags: pickOptionalStringList(value.tags),
+    metadata: cloneOptionalRecord(value.metadata),
+  }
+}
+
+function normalizeKnowledgeGraphEdgeInput(
+  value: KnowledgeGraphEdge,
+  index: number,
+): KnowledgeGraphEdge {
+  if (!isPlainRecord(value)) throw new Error(`knowledgeGraph.edges[${index}] 必须是 object`)
+  const fromId = normalizeFilledString(value.fromId)
+  const toId = normalizeFilledString(value.toId)
+  if (!fromId) throw new Error(`knowledgeGraph.edges[${index}] 缺少 fromId`)
+  if (!toId) throw new Error(`knowledgeGraph.edges[${index}] 缺少 toId`)
+  return {
+    id: normalizeFilledString(value.id, `graph-edge-${index + 1}`),
+    kind: isKnowledgeGraphEdgeKind(value.kind) ? value.kind : 'depends-on',
+    fromId,
+    toId,
+    summary: normalizeOptionalString(value.summary),
+    weight: typeof value.weight === 'number' && Number.isFinite(value.weight) ? value.weight : undefined,
+    metadata: cloneOptionalRecord(value.metadata),
+  }
+}
+
+function buildKnowledgeGraphFromWorkTree(rootNode: WorkNode, scenarioOverride?: string): KnowledgeGraphSnapshot {
+  if (!session) throw new Error('无活跃 PepaPico runtime session')
+  const tree = session.workTreeKernel.snapshot()
+  const now = new Date().toISOString()
+  const existingGraph = readKnowledgeGraphSnapshot(rootNode)
+  const generated = synthesizeKnowledgeGraphFromTree(tree)
+  const preservedNodes = (existingGraph?.nodes ?? []).filter((entry) => entry.metadata?.generatedBy !== KNOWLEDGE_GRAPH_SYNC_SOURCE)
+  const preservedEdges = (existingGraph?.edges ?? []).filter((entry) => entry.metadata?.generatedBy !== KNOWLEDGE_GRAPH_SYNC_SOURCE)
+  return {
+    version: normalizeFilledString(existingGraph?.version, KNOWLEDGE_GRAPH_DEFAULT_VERSION),
+    scenario: normalizeFilledString(scenarioOverride, existingGraph?.scenario || rootNode.goal || rootNode.name),
+    nodes: dedupeKnowledgeGraphNodes([...preservedNodes, ...generated.nodes]),
+    edges: dedupeKnowledgeGraphEdges([...preservedEdges, ...generated.edges]),
+    updatedAt: now,
+    metadata: {
+      ...(existingGraph?.metadata ?? {}),
+      generatedBy: KNOWLEDGE_GRAPH_SYNC_SOURCE,
+      distributionModel: 'local-first-control-plane',
+      syncModel: 'append-only-portal-mailbox',
+      providerMesh: true,
+      presenceModel: 'ephemeral-awareness',
+      lastSyncedAt: now,
+    },
+  }
+}
+
+function synthesizeKnowledgeGraphFromTree(tree: WorkTreeState): { nodes: KnowledgeGraphNode[]; edges: KnowledgeGraphEdge[] } {
+  const nodes: KnowledgeGraphNode[] = []
+  const edges: KnowledgeGraphEdge[] = []
+  for (const workNode of Object.values(tree.nodes)) {
+    const alignment = readWorkNodeAlignment(workNode)
+    const nodeStatus = normalizeKnowledgeGraphStatus(workNode.progress?.status)
+    const objectiveId = `sync:objective:${workNode.id}`
+    const taskId = `sync:task:${workNode.id}`
+    const objectiveTitle = alignment?.objective || workNode.goal || workNode.name
+    const taskSummary = alignment?.task.summary || workNode.progress?.summary || workNode.goal || objectiveTitle
+
+    nodes.push({
+      id: objectiveId,
+      kind: 'objective',
+      title: objectiveTitle,
+      summary: workNode.progress?.summary || undefined,
+      status: nodeStatus,
+      sourceNodeId: workNode.id,
+      tags: uniqueStringValues(['worktree-node', 'objective', workNode.name]),
+      metadata: createGeneratedGraphMetadata(workNode.id, 'objective'),
+    })
+    nodes.push({
+      id: taskId,
+      kind: 'task',
+      title: `${workNode.name} 执行项`,
+      summary: taskSummary,
+      status: nodeStatus,
+      sourceNodeId: workNode.id,
+      tags: uniqueStringValues(['worktree-node', 'task', workNode.name]),
+      metadata: createGeneratedGraphMetadata(workNode.id, 'task'),
+    })
+    edges.push({
+      id: `sync:edge:task-belongs:${workNode.id}`,
+      kind: 'belongs-to',
+      fromId: taskId,
+      toId: objectiveId,
+      summary: '节点执行项归属于该节点目标',
+      metadata: createGeneratedGraphMetadata(workNode.id, 'task-belongs'),
+    })
+
+    if (workNode.parentId && tree.nodes[workNode.parentId]) {
+      edges.push({
+        id: `sync:edge:objective-parent:${workNode.id}`,
+        kind: 'belongs-to',
+        fromId: objectiveId,
+        toId: `sync:objective:${workNode.parentId}`,
+        summary: '节点目标挂接到父节点目标',
+        metadata: createGeneratedGraphMetadata(workNode.id, 'objective-parent'),
+      })
+    }
+
+    for (const [index, label] of (alignment?.task.upstreamInputs ?? []).entries()) {
+      const slug = slugifyKnowledgeToken(label, index)
+      const sourceId = `sync:source:${workNode.id}:${slug}`
+      nodes.push({
+        id: sourceId,
+        kind: 'source',
+        title: label,
+        summary: `${workNode.name} 的上游输入`,
+        status: 'active',
+        sourceNodeId: workNode.id,
+        tags: ['alignment-upstream'],
+        metadata: createGeneratedGraphMetadata(workNode.id, 'upstream', { sourceIndex: index }),
+      })
+      edges.push({
+        id: `sync:edge:depends:${workNode.id}:${slug}`,
+        kind: 'depends-on',
+        fromId: taskId,
+        toId: sourceId,
+        summary: `依赖输入: ${label}`,
+        metadata: createGeneratedGraphMetadata(workNode.id, 'depends-on'),
+      })
+    }
+
+    for (const [index, label] of (alignment?.task.downstreamConsumers ?? []).entries()) {
+      const slug = slugifyKnowledgeToken(label, index)
+      const deliveryId = `sync:delivery:${workNode.id}:${slug}`
+      nodes.push({
+        id: deliveryId,
+        kind: 'delivery',
+        title: label,
+        summary: `${workNode.name} 的下游消费者`,
+        status: 'active',
+        sourceNodeId: workNode.id,
+        tags: ['alignment-downstream'],
+        metadata: createGeneratedGraphMetadata(workNode.id, 'downstream', { consumerIndex: index }),
+      })
+      edges.push({
+        id: `sync:edge:deliver:${workNode.id}:${slug}`,
+        kind: 'delivers-to',
+        fromId: taskId,
+        toId: deliveryId,
+        summary: `输出给 ${label}`,
+        metadata: createGeneratedGraphMetadata(workNode.id, 'delivers-to'),
+      })
+    }
+
+    for (const [index, attention] of (alignment?.attentionPoints ?? []).entries()) {
+      const slug = slugifyKnowledgeToken(attention.id || attention.title, index)
+      const attentionId = `sync:attention:${workNode.id}:${slug}`
+      const isBlockingAttention = attention.severity === 'risk' || attention.severity === 'blocker'
+      nodes.push({
+        id: attentionId,
+        kind: isBlockingAttention ? 'risk' : 'attention',
+        title: attention.title,
+        summary: attention.summary,
+        status: isBlockingAttention ? 'blocked' : 'active',
+        sourceNodeId: workNode.id,
+        evidenceRefs: attention.evidenceRefs,
+        tags: uniqueStringValues(['alignment-attention', attention.severity]),
+        metadata: createGeneratedGraphMetadata(workNode.id, 'attention', { severity: attention.severity }),
+      })
+      edges.push({
+        id: `sync:edge:attention-belongs:${workNode.id}:${slug}`,
+        kind: 'belongs-to',
+        fromId: attentionId,
+        toId: taskId,
+        summary: '注意点附着在节点执行项上',
+        metadata: createGeneratedGraphMetadata(workNode.id, 'attention-belongs'),
+      })
+      if (isBlockingAttention) {
+        edges.push({
+          id: `sync:edge:attention-blocks:${workNode.id}:${slug}`,
+          kind: 'blocks',
+          fromId: attentionId,
+          toId: taskId,
+          summary: '风险或阻塞影响当前执行项',
+          metadata: createGeneratedGraphMetadata(workNode.id, 'attention-blocks'),
+        })
+      }
+    }
+
+    for (const [index, checkpoint] of (alignment?.checkpoints ?? []).entries()) {
+      const slug = slugifyKnowledgeToken(checkpoint.id || checkpoint.title, index)
+      const checkpointId = `sync:checkpoint:${workNode.id}:${slug}`
+      nodes.push({
+        id: checkpointId,
+        kind: 'delivery',
+        title: checkpoint.title,
+        summary: `${checkpoint.cadence} checkpoint`,
+        status: 'active',
+        sourceNodeId: checkpoint.producerNodeId || workNode.id,
+        tags: uniqueStringValues(['alignment-checkpoint', checkpoint.cadence]),
+        metadata: createGeneratedGraphMetadata(workNode.id, 'checkpoint', { cadence: checkpoint.cadence }),
+      })
+      edges.push({
+        id: `sync:edge:checkpoint-feed:${workNode.id}:${slug}`,
+        kind: 'feeds',
+        fromId: taskId,
+        toId: checkpointId,
+        summary: '节点执行结果汇入 checkpoint',
+        metadata: createGeneratedGraphMetadata(workNode.id, 'checkpoint-feed'),
+      })
+      checkpoint.consumerNodeIds.forEach((consumerNodeId, consumerIndex) => {
+        if (!tree.nodes[consumerNodeId]) return
+        edges.push({
+          id: `sync:edge:checkpoint-deliver:${workNode.id}:${slug}:${consumerIndex}`,
+          kind: 'delivers-to',
+          fromId: checkpointId,
+          toId: `sync:objective:${consumerNodeId}`,
+          summary: 'checkpoint 面向消费者节点目标',
+          metadata: createGeneratedGraphMetadata(workNode.id, 'checkpoint-delivers'),
+        })
+      })
+    }
+  }
+
+  return {
+    nodes: dedupeKnowledgeGraphNodes(nodes),
+    edges: dedupeKnowledgeGraphEdges(edges),
+  }
+}
+
+function dedupeKnowledgeGraphNodes(nodes: KnowledgeGraphNode[]): KnowledgeGraphNode[] {
+  const bucket = new Map<string, KnowledgeGraphNode>()
+  for (const node of nodes) bucket.set(node.id, node)
+  return [...bucket.values()]
+}
+
+function dedupeKnowledgeGraphEdges(edges: KnowledgeGraphEdge[]): KnowledgeGraphEdge[] {
+  const bucket = new Map<string, KnowledgeGraphEdge>()
+  for (const edge of edges) bucket.set(edge.id, edge)
+  return [...bucket.values()]
+}
+
+function createGeneratedGraphMetadata(nodeId: string, kind: string, extra?: Record<string, unknown>): Record<string, unknown> {
+  return {
+    generatedBy: KNOWLEDGE_GRAPH_SYNC_SOURCE,
+    sourceNodeId: nodeId,
+    kind,
+    ...(extra ?? {}),
+  }
+}
+
+function slugifyKnowledgeToken(value: string, fallbackIndex: number): string {
+  const normalized = value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
+  return normalized || `item-${fallbackIndex + 1}`
+}
+
+function normalizeKnowledgeGraphStatus(status: KnowledgeGraphNode['status'] | null | undefined): KnowledgeGraphNode['status'] | undefined {
+  return status === 'pending'
+    || status === 'active'
+    || status === 'blocked'
+    || status === 'completed'
+    || status === 'failed'
+    || status === 'suspended'
+    || status === 'revised'
+    || status === 'recycled'
+    || status === 'draft'
+    || status === 'archived'
+    ? status
+    : undefined
+}
+
+function isKnowledgeGraphNodeKind(value: unknown): value is KnowledgeGraphNode['kind'] {
+  return value === 'objective'
+    || value === 'source'
+    || value === 'decision'
+    || value === 'constraint'
+    || value === 'risk'
+    || value === 'attention'
+    || value === 'task'
+    || value === 'owner'
+    || value === 'delivery'
+    || value === 'metric'
+}
+
+function isKnowledgeGraphEdgeKind(value: unknown): value is KnowledgeGraphEdge['kind'] {
+  return value === 'depends-on'
+    || value === 'derived-from'
+    || value === 'evidenced-by'
+    || value === 'assigned-to'
+    || value === 'blocks'
+    || value === 'feeds'
+    || value === 'delivers-to'
+    || value === 'measures'
+    || value === 'mitigates'
+    || value === 'supersedes'
+    || value === 'belongs-to'
+}
+
+function pickOptionalEvidenceRefs(value: unknown): Array<{
+  resourceId: string
+  locator?: string
+  excerpt?: string
+  confidence?: number
+}> | undefined {
+  if (!Array.isArray(value)) return undefined
+  const refs = value
+    .map((entry) => normalizeEvidenceRef(entry))
+    .filter((entry): entry is NonNullable<ReturnType<typeof normalizeEvidenceRef>> => Boolean(entry))
+  return refs.length > 0 ? refs : undefined
+}
+
+function normalizeEvidenceRef(value: unknown): {
+  resourceId: string
+  locator?: string
+  excerpt?: string
+  confidence?: number
+} | null {
+  if (!isPlainRecord(value)) return null
+  const resourceId = normalizeFilledString(value.resourceId)
+  if (!resourceId) return null
+  return {
+    resourceId,
+    locator: normalizeOptionalString(value.locator),
+    excerpt: normalizeOptionalString(value.excerpt),
+    confidence: typeof value.confidence === 'number' && Number.isFinite(value.confidence) ? value.confidence : undefined,
+  }
+}
+
+function pickStringList(value: unknown): string[] {
+  return Array.isArray(value)
+    ? uniqueStringValues(value.filter((entry): entry is string => typeof entry === 'string').map((entry) => entry.trim()).filter(Boolean))
+    : []
+}
+
+function pickOptionalStringList(value: unknown): string[] | undefined {
+  const items = pickStringList(value)
+  return items.length > 0 ? items : undefined
+}
+
+function handleKnowledgeGraphCommand(args: string[]): void {
+  if (!session) {
+    warn('当前不在任何项目环境中')
+    return
+  }
+
+  const sub = (args[0] ?? 'status').toLowerCase()
+  if (sub === 'help' || sub === '?') {
+    printKnowledgeGraphUsage()
+    return
+  }
+
+  if (sub === 'status' || sub === 'list') {
+    printKnowledgeGraphStatus()
+    return
+  }
+
+  if (sub === 'explain' || sub === 'why') {
+    printKnowledgeGraphExplanation()
+    return
+  }
+
+  if (sub === 'sync') {
+    const scenario = args.slice(1).join(' ').trim() || undefined
+    const result = managePepaPicoKnowledgeGraph({ action: 'sync-graph-from-tree', scenario })
+    ok(result.message ?? '已同步知识图谱')
+    printKnowledgeGraphStatus()
+    return
+  }
+
+  if (sub === 'node') {
+    const targetNode = resolveKnowledgeNodeTarget(args[1] || '.')
+    if (targetNode) printNodeAlignmentSummary(targetNode)
+    return
+  }
+
+  if (sub === 'show') {
+    printKnowledgeJson(args[1] || 'root')
+    return
+  }
+
+  if (sub === 'scaffold') {
+    const parsedTarget = parseOptionalNodeTargetArgs(args.slice(1))
+    if (!parsedTarget.node) return
+    const objective = parsedTarget.rest.join(' ').trim()
+    const alignment = buildDefaultNodeAlignmentContract(parsedTarget.node, objective || undefined)
+    const result = managePepaPicoKnowledgeGraph({ action: 'save-node-alignment', nodeId: parsedTarget.node.id, alignment })
+    ok(result.message ?? `已为节点 ${parsedTarget.node.name} 创建 alignmentContract`)
+    printNodeAlignmentSummary(parsedTarget.node)
+    return
+  }
+
+  if (sub === 'scaffold-all') {
+    const force = args.includes('--force')
+    let created = 0
+    let skipped = 0
+    for (const snapshotNode of Object.values(session.workTreeKernel.snapshot().nodes)) {
+      const node = session.workTreeKernel.getNode(snapshotNode.id)
+      if (!node) continue
+      if (!force && readWorkNodeAlignment(node)) {
+        skipped += 1
+        continue
+      }
+      const alignment = buildDefaultNodeAlignmentContract(node)
+      managePepaPicoKnowledgeGraph({ action: 'save-node-alignment', nodeId: node.id, alignment })
+      created += 1
+    }
+    ok(`已初始化 ${created} 个节点 alignmentContract${skipped ? `，跳过已有 ${skipped} 个` : ''}`)
+    info('继续执行 /kg sync 可把这些节点对齐契约同步进 root knowledgeGraph。')
+    return
+  }
+
+  if (sub === 'clear-node') {
+    const targetNode = resolveKnowledgeNodeTarget(args[1] || '.')
+    if (!targetNode) return
+    const result = managePepaPicoKnowledgeGraph({ action: 'save-node-alignment', nodeId: targetNode.id, alignment: null })
+    ok(result.message ?? `已清空节点 ${targetNode.name} 的 alignmentContract`)
+    return
+  }
+
+  if (sub === 'clear-root') {
+    const result = managePepaPicoKnowledgeGraph({ action: 'save-root-graph', graph: null })
+    ok(result.message ?? '已清空 root knowledgeGraph')
+    return
+  }
+
+  printKnowledgeGraphUsage()
+}
+
+function printKnowledgeGraphUsage(): void {
+  log('  /kg status                              查看 root knowledgeGraph 与节点对齐覆盖')
+  log('  /kg explain                             解释 KG 在 WorkTree/Portal 中的用途')
+  log('  /kg sync [scenario]                     从当前 WorkTree + alignmentContract 同步 root 图谱')
+  log('  /kg node [nodeId|.|/|..]                查看某个节点的 alignmentContract 摘要')
+  log('  /kg scaffold [nodeId|.|/|..] [objective] 为节点生成可编辑的 alignmentContract 草案')
+  log('  /kg scaffold-all [--force]              给所有节点补 alignmentContract 草案')
+  log('  /kg show [root|nodeId|.|/|..]           输出 root knowledgeGraph 或节点 alignmentContract JSON')
+  log('  /kg clear-node [nodeId|.|/|..]          清空节点 alignmentContract')
+  log('  /kg clear-root                          清空 root knowledgeGraph')
+}
+
+function printKnowledgeGraphStatus(): void {
+  if (!session) return
+  const rootNode = session.workTreeKernel.getRootNode()
+  const graph = readKnowledgeGraphSnapshot(rootNode)
+  const allNodes = Object.values(session.workTreeKernel.snapshot().nodes)
+  const alignedNodes = allNodes.filter((node) => !!readWorkNodeAlignment(node))
+
+  log(`${C.bold}Knowledge Graph${C.reset}`)
+  divider()
+  log(`  Root: ${rootNode.name} (${rootNode.id})`)
+  log(`  Scenario: ${graph?.scenario ?? rootNode.goal ?? session.ws.getMeta().projectName}`)
+  log(`  Root graph: ${graph ? `${graph.nodes.length} nodes / ${graph.edges.length} edges` : '未生成'}`)
+  log(`  Node alignment: ${alignedNodes.length}/${allNodes.length}`)
+  if (graph) {
+    log(`  Updated: ${graph.updatedAt}`)
+    log(`  Node kinds: ${formatKnowledgeCountMap(graph.nodes.map((node) => node.kind))}`)
+    log(`  Edge kinds: ${formatKnowledgeCountMap(graph.edges.map((edge) => edge.kind))}`)
+    const generatedNodes = graph.nodes.filter((node) => node.metadata?.generatedBy === KNOWLEDGE_GRAPH_SYNC_SOURCE).length
+    const generatedEdges = graph.edges.filter((edge) => edge.metadata?.generatedBy === KNOWLEDGE_GRAPH_SYNC_SOURCE).length
+    log(`  Generated sync:*: ${generatedNodes} nodes / ${generatedEdges} edges`)
+
+    if (graph.nodes.length > 0) {
+      log('')
+      log('  Nodes sample:')
+      for (const graphNode of graph.nodes.slice(0, 8)) {
+        log(`    - ${graphNode.id} kind=${graphNode.kind} status=${graphNode.status ?? 'draft'} source=${graphNode.sourceNodeId ?? '-'} title=${graphNode.title}`)
+      }
+    }
+    if (graph.edges.length > 0) {
+      log('')
+      log('  Edges sample:')
+      for (const edge of graph.edges.slice(0, 8)) {
+        log(`    - ${edge.id} ${edge.fromId} --${edge.kind}--> ${edge.toId}`)
+      }
+    }
+  } else {
+    info('执行 /kg sync 可按当前 WorkTree 自动生成 root knowledgeGraph。')
+  }
+}
+
+function printKnowledgeGraphExplanation(): void {
+  log(`${C.bold}KG 怎么用${C.reset}`)
+  divider()
+  log('  1. 每个 WorkNode 有一份 alignmentContract：目标、交付物、上游输入、下游消费者、注意点、checkpoint。')
+  log('  2. root 节点有一份 knowledgeGraph：把所有节点契约同步成 graph node / edge，用来回答依赖、阻塞、交付与证据链问题。')
+  log('  3. /kg scaffold . 先给当前节点补契约；/kg scaffold-all 给全树补草案；/kg sync 把契约同步成完整 root 图谱。')
+  log('  4. 自动同步只覆盖 metadata.generatedBy=alignment-sync 的 sync:* 节点/边，人工添加的非 sync:* 图谱项会保留。')
+  log('  5. Portal mailbox 是异步传输层，presence/在线状态只是临时 awareness；它们不直接写成 evidence 或 KG 节点。')
+  log('  6. Agent 在 agent 模式下可以通过 pepa_control 执行 /kg status、/kg scaffold、/kg sync 来自动操作 KG。')
+}
+
+function printKnowledgeJson(targetArg: string): void {
+  if (!session) return
+  const normalized = targetArg.trim().toLowerCase()
+  if (!normalized || normalized === 'root' || normalized === '/' || normalized === 'graph') {
+    const rootGraph = readKnowledgeGraphSnapshot(session.workTreeKernel.getRootNode())
+    log(JSON.stringify(rootGraph ?? null, null, 2))
+    return
+  }
+  const targetNode = resolveKnowledgeNodeTarget(targetArg)
+  if (!targetNode) return
+  log(JSON.stringify(readWorkNodeAlignment(targetNode) ?? null, null, 2))
+}
+
+function resolveKnowledgeNodeTarget(targetArg: string): WorkNode | null {
+  if (!session) return null
+  const nodeId = resolveNodeTargetArg(targetArg)
+  if (!nodeId) {
+    warn(`无法解析节点: ${targetArg}`)
+    return null
+  }
+  const node = session.workTreeKernel.getNode(nodeId)
+  if (!node) warn(`目标节点不存在: ${nodeId}`)
+  return node
+}
+
+function printNodeAlignmentSummary(node: WorkNode): void {
+  const alignment = readWorkNodeAlignment(node)
+  log(`${C.bold}Node Alignment${C.reset}`)
+  divider()
+  log(`  Node: ${node.name} (${node.id})`)
+  log(`  Goal: ${node.goal}`)
+  if (!alignment) {
+    info('当前节点还没有 alignmentContract。执行 /kg scaffold . 可生成草案。')
+    return
+  }
+  log(`  Scenario: ${alignment.scenario}`)
+  log(`  Objective: ${alignment.objective}`)
+  log(`  Summary: ${alignment.task.summary}`)
+  log(`  Deliverables: ${alignment.task.deliverables.join(', ') || '-'}`)
+  log(`  Upstream: ${alignment.task.upstreamInputs.join(', ') || '-'}`)
+  log(`  Downstream: ${alignment.task.downstreamConsumers.join(', ') || '-'}`)
+  log(`  Attention: ${alignment.attentionPoints.length}`)
+  for (const attention of alignment.attentionPoints.slice(0, 6)) {
+    log(`    - [${attention.severity}] ${attention.title}${attention.summary ? ` - ${attention.summary}` : ''}`)
+  }
+  log(`  Checkpoints: ${alignment.checkpoints.length}`)
+  for (const checkpoint of alignment.checkpoints.slice(0, 6)) {
+    log(`    - [${checkpoint.cadence}] ${checkpoint.title} -> ${checkpoint.consumerNodeIds.join(', ') || '-'}`)
+  }
+}
+
+function buildDefaultNodeAlignmentContract(node: WorkNode, objectiveOverride?: string): WorkNodeAlignmentContract {
+  const status = normalizeKnowledgeGraphStatus(node.progress?.status)
+  const objective = objectiveOverride?.trim() || node.goal || node.name || node.id
+  return {
+    version: KNOWLEDGE_GRAPH_DEFAULT_VERSION,
+    scenario: session?.ws.getMeta().projectName ?? 'knowledge-graph',
+    nodeId: node.id,
+    objective,
+    task: {
+      summary: node.progress?.summary || node.goal || objective,
+      deliverables: [],
+      upstreamInputs: [],
+      downstreamConsumers: [],
+      definitionOfDone: [],
+      relatedGraphNodeIds: [],
+    },
+    attentionPoints: status === 'blocked' || status === 'failed'
+      ? [{
+        id: 'node-status-risk',
+        title: `节点状态为 ${status}`,
+        severity: 'risk',
+        summary: node.progress?.summary || '该节点当前状态会影响下游同步。',
+        relatedNodeIds: [node.id],
+      }]
+      : [],
+    checkpoints: [],
+    updatedAt: new Date().toISOString(),
+    metadata: { source: 'cli-scaffold' },
+  }
+}
+
+function formatKnowledgeCountMap(values: string[]): string {
+  if (values.length === 0) return '-'
+  const counts = new Map<string, number>()
+  for (const value of values) counts.set(value, (counts.get(value) ?? 0) + 1)
+  return [...counts.entries()]
+    .sort((left, right) => right[1] - left[1] || left[0].localeCompare(right[0]))
+    .map(([key, count]) => `${key}=${count}`)
+    .join(' ')
+}
+
+function cloneOptionalRecord(value: unknown): Record<string, unknown> | undefined {
+  return isPlainRecord(value) ? cloneKnowledgeValue(value) : undefined
+}
+
+function normalizeFilledString(value: unknown, fallback = ''): string {
+  return typeof value === 'string' && value.trim() ? value.trim() : fallback
+}
+
+function normalizeOptionalString(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim() ? value.trim() : undefined
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function cloneKnowledgeValue<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T
+}
+
+function resolveCurrentCliProjectAuthorization(): CliProjectAuthorization {
+  if (!session) {
+    return createUnauthorizedCliAuthorization(
+      LOCAL_ROOT_CLIENT_ACCOUNT_ID,
+      'local-root-client',
+      null,
+      'unbound-user',
+      '当前运行时尚未初始化项目授权上下文',
+    )
+  }
+
+  const config = session.ws.getProjectAuthorizationConfig()
+  const user = getCurrentRuntimeUser()
+  if (!user) {
+    return buildCliAuthorizationFromBinding(
+      'local-root-client',
+      config.defaults.localRootClient,
+      LOCAL_ROOT_CLIENT_ACCOUNT_ID,
+      'local-root-client',
+      null,
+    )
+  }
+
+  const explicitBinding = matchProjectAuthorizationBinding(config, user)
+  if (explicitBinding) {
+    return buildCliAuthorizationFromBinding(
+      'project-binding',
+      explicitBinding,
+      user.id,
+      user.displayName || user.email,
+      user.role,
+    )
+  }
+
+  if (user.role === 'admin') {
+    return buildCliAuthorizationFromBinding(
+      'admin-default',
+      config.defaults.admin,
+      user.id,
+      user.displayName || user.email,
+      user.role,
+    )
+  }
+
+  return createUnauthorizedCliAuthorization(
+    user.id,
+    user.displayName || user.email,
+    user.role,
+    'unbound-user',
+    `当前账号 ${user.email} 尚未在 .pepapico/authorization.json 中绑定任何节点权限`,
+  )
+}
+
+function getCurrentCliAuthorization(): CliProjectAuthorization | null {
+  if (!session) return null
+  if (!currentCliAuthorization) currentCliAuthorization = resolveCurrentCliProjectAuthorization()
+  return currentCliAuthorization
+}
+
+function syncCurrentCliAuthorizationBinding(authorization: CliProjectAuthorization): void {
+  if (!session) return
+  const runtimeSession = session
+  const binding = runtimeSession.coordinator.runtimeBinding?.worktree
+  if (!binding) return
+
+  if (authorization.permissionNodeId) {
+    binding.nodeId = authorization.permissionNodeId
+    const defaultArea = listReadableAreasForNode(authorization.permissionNodeId, authorization.permissionNodeId)[0]
+    if (defaultArea) binding.defaultWorkAreaId = defaultArea.id
+  }
+
+  if (!authorization.authorized || !authorization.permissionNodeId) return
+
+  const focusedNode = getCliFocusedNode()
+  const focusedReadableAreas = focusedNode
+    ? listReadableAreasForNode(authorization.permissionNodeId, focusedNode.id)
+    : []
+  if (focusedNode && focusedReadableAreas.length > 0) {
+    if (!focusedReadableAreas.some((area) => area.id === runtimeSession.cliView.activeWorkAreaId)) {
+      runtimeSession.cliView.activeWorkAreaId = focusedReadableAreas[0].id
+    }
+    return
+  }
+
+  const permissionAreas = listReadableAreasForNode(authorization.permissionNodeId, authorization.permissionNodeId)
+  runtimeSession.cliView.focusedNodeId = authorization.permissionNodeId
+  if (permissionAreas[0]) runtimeSession.cliView.activeWorkAreaId = permissionAreas[0].id
+}
+
+function getCliAuthorizationBlockReason(): string | null {
+  const authorization = getCurrentCliAuthorization()
+  if (!authorization?.authorized || !authorization.permissionNodeId) {
+    return authorization?.reason ?? '当前账号尚未绑定项目权限'
+  }
+  return null
+}
+
+function isAuthorizationFreeCommand(command: string): boolean {
+  return ['help', 'h', '?', 'user', 'account'].includes(command)
+}
+
 function getCurrentRuntimeUser(): AuthUser | null {
   return picoUserState?.context.user ?? externalUserContext?.user ?? null
 }
@@ -3153,6 +4642,23 @@ function createCurrentCliActorBinding(): AgentActorBinding {
   }
 }
 
+function formatCliUserMessageForAgent(message: string): string {
+  const trimmed = message.trim()
+  if (!trimmed) return message
+  const authorization = getCurrentCliAuthorization() ?? resolveCurrentCliProjectAuthorization()
+  const user = getCurrentRuntimeUser()
+  const accountId = authorization.accountId || user?.id || LOCAL_ROOT_CLIENT_ACCOUNT_ID
+  const accountLabel = authorization.accountLabel || user?.displayName || user?.email || 'local-root-client'
+  const parts = [
+    `account=${accountLabel}`,
+    `accountId=${accountId}`,
+  ]
+  if (user?.email) parts.push(`email=${user.email}`)
+  if (authorization.role) parts.push(`role=${authorization.role}`)
+  if (authorization.permissionNodeLabel) parts.push(`scope=${authorization.permissionNodeLabel}`)
+  return [`[当前提问账号 ${parts.join(' ')}]`, trimmed].join('\n')
+}
+
 export function setPepaPicoRuntimeUserContext(context: UserSessionContext | null): PepaPicoRuntimeSnapshot | null {
   externalUserContext = context
   syncSessionRuntimeIdentity()
@@ -3161,9 +4667,12 @@ export function setPepaPicoRuntimeUserContext(context: UserSessionContext | null
 
 function syncSessionRuntimeIdentity(): void {
   if (!session) return
+  currentCliAuthorization = resolveCurrentCliProjectAuthorization()
+  syncCurrentCliAuthorizationBinding(currentCliAuthorization)
   const authority = createTreeAuthorityBinding()
   const actor = createCurrentCliActorBinding()
   syncAgentTreeRuntimeIdentity(session.coordinator, authority, actor)
+  syncStoredNodeAgentPermissionPolicies()
 }
 
 function syncAgentTreeRuntimeIdentity(
@@ -3411,6 +4920,7 @@ async function runAuthorityAgentTurn(
   try {
     return await runWithRetry(os, agent, message, {
       context: options.context,
+      interactiveRecovery: !embeddedRuntimeMode,
       signal: options.signal,
     })
   } finally {
@@ -3421,6 +4931,13 @@ async function runAuthorityAgentTurn(
 function resolveFocusedAuthorityAgent(): { node: WorkNode; agent: Agent; fallback: boolean } | null {
   if (!session) return null
   const node = getCliFocusedNode() ?? session.workTreeKernel.getRootNode()
+  const agent = resolveAgentForWorkNode(node)
+  if (agent) return { node, agent, fallback: false }
+  return { node, agent: session.coordinator, fallback: true }
+}
+
+function resolveAuthorityAgentForNode(node: WorkNode): { node: WorkNode; agent: Agent; fallback: boolean } | null {
+  if (!session) return null
   const agent = resolveAgentForWorkNode(node)
   if (agent) return { node, agent, fallback: false }
   return { node, agent: session.coordinator, fallback: true }
@@ -3558,9 +5075,10 @@ function getCliWorkTreeBinding(): WorkTreeAgentBinding | null {
 }
 
 function getCliPermissionNode(): WorkNode | null {
-  const binding = getCliWorkTreeBinding()
-  if (!binding) return session?.workTreeKernel.getRootNode() ?? null
-  return binding.kernel.getNode(binding.nodeId)
+  if (!session) return null
+  const authorization = getCurrentCliAuthorization()
+  if (!authorization?.permissionNodeId) return null
+  return session.workTreeKernel.getNode(authorization.permissionNodeId)
 }
 
 function getProjectRootWorkArea(kernel: WorkTreeServerKernel): WorkArea | null {
@@ -3572,7 +5090,9 @@ function getProjectRootWorkArea(kernel: WorkTreeServerKernel): WorkArea | null {
 }
 
 function isFullAuthorityNode(kernel: WorkTreeServerKernel, node: WorkNode): boolean {
-  const allAreaIds = Object.keys(kernel.snapshot().areas)
+  const snapshot = kernel.snapshot()
+  if (node.id === snapshot.rootNodeId || node.parentId === null) return true
+  const allAreaIds = Object.keys(snapshot.areas)
   return node.grant.resourceIds === undefined
     && WORKTREE_CAPABILITIES.every((capability) => node.grant.capabilities.includes(capability))
     && allAreaIds.every((areaId) => node.grant.workAreaIds.includes(areaId))
@@ -3584,10 +5104,8 @@ function getWorkNodeLabel(node: WorkNode | null | undefined): string {
 }
 
 function getCliPermissionNodeLabel(): string {
-  if (!session) return 'root'
-  const node = getCliPermissionNode()
-  if (!node) return 'root'
-  return isFullAuthorityNode(session.workTreeKernel, node) ? 'root' : getWorkNodeLabel(node)
+  if (!session) return '未授权'
+  return getCurrentCliAuthorization()?.permissionNodeLabel ?? '未授权'
 }
 
 function isNodeSelfOrDescendantOf(targetNodeId: string, ancestorNodeId: string): boolean {
@@ -3603,9 +5121,495 @@ function isNodeSelfOrDescendantOf(targetNodeId: string, ancestorNodeId: string):
 
 function canCliPermissionNodeSelectModelForNode(targetNode: WorkNode): boolean {
   if (!session) return false
-  const permissionNode = getCliPermissionNode() ?? session.workTreeKernel.getRootNode()
+  const permissionNode = getCliPermissionNode()
+  if (!permissionNode) return false
+  if (isFullAuthorityNode(session.workTreeKernel, permissionNode)) {
+    return isNodeSelfOrDescendantOf(targetNode.id, permissionNode.id)
+  }
   if (!permissionNode.grant.capabilities.includes('select-model')) return false
   return isNodeSelfOrDescendantOf(targetNode.id, permissionNode.id)
+}
+
+function canCliAuthorizationInterveneOnNode(targetNode: WorkNode, capability: SupervisorCapability): boolean {
+  const authorization = getCurrentCliAuthorization()
+  if (!session || !authorization?.authorized || !authorization.permissionNodeId) return false
+  if (!isNodeSelfOrDescendantOf(targetNode.id, authorization.permissionNodeId)) return false
+  return isCliAuthorizationFullAuthority(authorization) || authorization.allowedInterventions.includes(capability)
+}
+
+function canCliPermissionNodeReviseGoalForNode(targetNode: WorkNode): boolean {
+  return canCliAuthorizationInterveneOnNode(targetNode, 'revise-goal')
+}
+
+function canCliPermissionNodeAuthorizeAgentForNode(targetNode: WorkNode): boolean {
+  return canCliAuthorizationInterveneOnNode(targetNode, 'node-authorize')
+}
+
+function canCliPermissionNodeAddWorkAreaForNode(targetNode: WorkNode): boolean {
+  if (!session || !canCliPermissionNodeAuthorizeAgentForNode(targetNode)) return false
+  const permissionNode = getCliPermissionNode()
+  if (!permissionNode) return false
+  return permissionNode.id === session.workTreeKernel.getRootNode().id
+    || permissionNode.grant.capabilities.includes('intervene')
+}
+
+function canCliPermissionNodeCreateChildForNode(targetNode: WorkNode): boolean {
+  const authorization = getCurrentCliAuthorization()
+  if (!session || !authorization?.authorized || !authorization.permissionNodeId) return false
+  return isNodeSelfOrDescendantOf(targetNode.id, authorization.permissionNodeId)
+    && resolveEditableAreasForNode(targetNode).length > 0
+}
+
+function resolveEditableAreasForNode(targetNode: WorkNode): WorkArea[] {
+  const permissionNode = getCliPermissionNode()
+  if (!session || !permissionNode) return []
+  return listReadableAreasForNode(permissionNode.id, targetNode.id)
+}
+
+function resolveEditableWorkAreaForNode(targetNode: WorkNode, requestedAreaId?: string): WorkArea | null {
+  const areas = resolveEditableAreasForNode(targetNode)
+  if (!requestedAreaId) return areas[0] ?? null
+  return areas.find((area) => area.id === requestedAreaId) ?? null
+}
+
+function normalizeNodeEditorNameToken(value: string): string {
+  return String(value || '').trim().replace(/\s+/g, '-').replace(/[^\w.-]/g, '').slice(0, 48)
+}
+
+function normalizeNodeApprovalPolicy(value: unknown): PepaNodeApprovalPolicy {
+  return value === 'parent-agent' || value === 'human' ? value : 'inherit'
+}
+
+function normalizePortalLocalRole(value: unknown): PortalNodeRole {
+  if (value === 'parent' || value === 'child' || value === 'parallel') return value
+  return 'parallel'
+}
+
+function normalizePortalMailboxSize(value: unknown, fallback = 100): number {
+  const raw = typeof value === 'number' ? value : Number.parseInt(String(value ?? ''), 10)
+  if (!Number.isFinite(raw) || raw <= 0) return fallback
+  return Math.min(Math.max(Math.trunc(raw), 1), 10000)
+}
+
+function normalizePortalPort(value: unknown, fallback: number | null = null): number | undefined {
+  if (value === null || value === '') return undefined
+  const raw = typeof value === 'number' ? value : Number.parseInt(String(value ?? ''), 10)
+  if (!Number.isInteger(raw) || raw <= 0 || raw > 65535) return fallback ?? undefined
+  return raw
+}
+
+function buildPortalEndpoint(portal: Pick<PortalNodeProperties, 'ip' | 'port'>): string | undefined {
+  const ip = String(portal.ip ?? '').trim()
+  if (!ip) return undefined
+  return portal.port ? `${ip}:${portal.port}` : ip
+}
+
+function normalizeNodePortalPropertiesInput(
+  input: {
+    portalEnabled?: boolean
+    portalIp?: string
+    portalPort?: number | null
+    portalHandshakeId?: string
+    portalAuthorizationCode?: string
+    portalMailboxSize?: number
+    portalLocalRole?: PortalNodeRole
+  },
+  current: PepaNodePortalState | null,
+): PortalNodeProperties {
+  const enabled = input.portalEnabled ?? current?.enabled ?? false
+  const ip = typeof input.portalIp === 'string' ? input.portalIp.trim() : current?.ip || ''
+  const port = input.portalPort !== undefined ? normalizePortalPort(input.portalPort) : current?.port ?? undefined
+  const handshakeId = String(input.portalHandshakeId ?? current?.handshakeId ?? '').trim() || `portal-${randomUUID()}`
+  const userAuthorizationCode = String(input.portalAuthorizationCode ?? current?.userAuthorizationCode ?? '').trim() || undefined
+  const mailboxSize = normalizePortalMailboxSize(input.portalMailboxSize, current?.mailboxSize ?? 100)
+  const localRole = normalizePortalLocalRole(input.portalLocalRole ?? current?.localRole)
+  return {
+    enabled,
+    ip: ip || undefined,
+    port,
+    endpoint: buildPortalEndpoint({ ip, port }),
+    handshakeId,
+    userAuthorizationCode,
+    mailboxSize,
+    localRole,
+    linkId: current?.linkId ?? undefined,
+    status: current?.status ?? undefined,
+  }
+}
+
+function readStoredNodePortalProperties(node: WorkNode): PortalNodeProperties | null {
+  const raw = node.metadata?.portal
+  if (raw && typeof raw === 'object') {
+    const value = raw as Record<string, unknown>
+    return {
+      enabled: value.enabled !== false,
+      ip: typeof value.ip === 'string' ? value.ip : undefined,
+      port: normalizePortalPort(value.port),
+      endpoint: typeof value.endpoint === 'string' ? value.endpoint : undefined,
+      handshakeId: typeof value.handshakeId === 'string' && value.handshakeId.trim() ? value.handshakeId : `portal-${randomUUID()}`,
+      userAuthorizationCode: typeof value.userAuthorizationCode === 'string' ? value.userAuthorizationCode : undefined,
+      mailboxSize: normalizePortalMailboxSize(value.mailboxSize),
+      localRole: normalizePortalLocalRole(value.localRole),
+      linkId: typeof value.linkId === 'string' ? value.linkId : undefined,
+      status: typeof value.status === 'string' ? value.status as PortalLink['status'] : undefined,
+    }
+  }
+  if (typeof node.metadata?.portalLinkId === 'string' || node.metadata?.kind === 'portal-node') {
+    return {
+      enabled: true,
+      handshakeId: `portal-${randomUUID()}`,
+      mailboxSize: 100,
+      localRole: 'parallel',
+      linkId: typeof node.metadata.portalLinkId === 'string' ? node.metadata.portalLinkId : undefined,
+    }
+  }
+  return null
+}
+
+function resolveNodePortalState(node: WorkNode): PepaNodePortalState {
+  const stored = readStoredNodePortalProperties(node)
+  const link = stored?.linkId && session ? session.workTreeKernel.getPortalLink(stored.linkId) : null
+  const enabled = stored?.enabled ?? false
+  const endpoint = stored?.endpoint || link?.endpoint || buildPortalEndpoint({ ip: stored?.ip, port: stored?.port }) || ''
+  return {
+    enabled,
+    ip: stored?.ip ?? parsePortalEndpointIp(endpoint),
+    port: stored?.port ?? parsePortalEndpointPort(endpoint),
+    endpoint,
+    handshakeId: stored?.handshakeId || link?.handshakeId || '',
+    handshake: link?.handshake ?? null,
+    userAuthorizationCode: stored?.userAuthorizationCode || link?.userAuthorizationCode || '',
+    mailboxSize: stored?.mailboxSize ?? link?.mailboxSize ?? 100,
+    localRole: stored?.localRole ?? link?.localRole ?? 'parallel',
+    linkId: stored?.linkId ?? link?.id ?? null,
+    status: link?.status ?? stored?.status ?? null,
+  }
+}
+
+function resolveNodePortalLinkForHandshake(node: WorkNode): PortalLink {
+  if (!session) throw new Error('无活跃 PepaPico runtime session')
+  const portal = resolveNodePortalState(node)
+  if (!portal.enabled) throw new Error('当前节点尚未启用 Portal')
+  if (!portal.linkId) throw new Error('当前 Portal 还没有 Link ID，请先保存 Portal 配置')
+  const link = session.workTreeKernel.getPortalLink(portal.linkId)
+  if (!link) throw new Error(`Portal Link 不存在: ${portal.linkId}`)
+  return link
+}
+
+function parsePortalEndpointIp(endpoint: string): string {
+  const trimmed = endpoint.trim()
+  if (!trimmed) return ''
+  const index = trimmed.lastIndexOf(':')
+  return index > 0 ? trimmed.slice(0, index) : trimmed
+}
+
+function parsePortalEndpointPort(endpoint: string): number | undefined {
+  const trimmed = endpoint.trim()
+  const index = trimmed.lastIndexOf(':')
+  if (index <= 0) return undefined
+  return normalizePortalPort(trimmed.slice(index + 1))
+}
+
+function applyNodePortalState(node: WorkNode, portal: PortalNodeProperties): void {
+  if (!session) return
+  if (!portal.enabled) {
+    session.workTreeKernel.patchNodeMetadata(node.id, {
+      portal: {
+        ...portal,
+        enabled: false,
+      },
+    })
+    saveCurrentSessionSnapshot()
+    return
+  }
+
+  const endpoint = buildPortalEndpoint(portal)
+  const existingLink = portal.linkId ? session.workTreeKernel.getPortalLink(portal.linkId) : null
+  const link = existingLink
+    ? session.workTreeKernel.updatePortalLink(existingLink.id, {
+      endpoint,
+      handshakeId: portal.handshakeId,
+      userAuthorizationCode: portal.userAuthorizationCode,
+      mailboxSize: portal.mailboxSize,
+      localRole: portal.localRole,
+      visibility: 'black-box',
+      metadata: {
+        ...(existingLink.metadata ?? {}),
+        kind: 'node-attached-portal',
+      },
+    })
+    : session.workTreeKernel.createPortalLink({
+      localNodeId: node.id,
+      endpoint,
+      handshakeId: portal.handshakeId,
+      userAuthorizationCode: portal.userAuthorizationCode,
+      mailboxSize: portal.mailboxSize,
+      localRole: portal.localRole,
+      visibility: 'black-box',
+      metadata: { kind: 'node-attached-portal' },
+    })
+
+  const storedPortal: PortalNodeProperties = {
+    ...portal,
+    endpoint,
+    linkId: link.id,
+    status: link.status,
+  }
+  session.workTreeKernel.patchNodeMetadata(node.id, {
+    kind: 'portal-node',
+    portalLinkId: link.id,
+    portalRole: portal.localRole,
+    portal: storedPortal,
+  })
+
+  const currentAgentState = resolveNodeAgentPermissionState(node)
+  applyNodeAgentPermissionState(node, {
+    ...currentAgentState,
+    allowBash: false,
+    allowFileWrite: false,
+    canCreateChild: false,
+  })
+  saveCurrentSessionSnapshot()
+}
+
+function buildPortalAgentGuidance(portal: PortalNodeProperties): string {
+  return [
+    'Portal 节点职责:',
+    '- 你是挂在 WorkNode 上的 Portal 代理，不负责直接修改本地文件。',
+    '- 你的主要职责是总结 portal 另一端的报告、跟进远端进展、回答对齐问题，并把需要监督或授权的事项上报给本端。',
+    `- 本端地位: ${portal.localRole}。parent 表示可向远端 child 下达任务并监督；child 表示响应远端 parent 的任务；parallel 表示只做平行对接与信息对齐。`,
+    `- Portal mailbox 上限: ${portal.mailboxSize}。`,
+  ].join('\n')
+}
+
+function readStoredNodeAgentPermissionPolicy(node: WorkNode): StoredNodeAgentPermissionPolicy | null {
+  const raw = node.metadata?.agentPermissionPolicy
+  if (!raw || typeof raw !== 'object') return null
+  const value = raw as Record<string, unknown>
+  return {
+    deniedTools: Array.isArray(value.deniedTools)
+      ? value.deniedTools.filter((entry): entry is string => typeof entry === 'string')
+      : undefined,
+    canCreateChild: typeof value.canCreateChild === 'boolean' ? value.canCreateChild : undefined,
+    approvalPolicy: normalizeNodeApprovalPolicy(value.approvalPolicy),
+  }
+}
+
+function resolveNodeAgentPermissionState(node: WorkNode): PepaNodeAgentPermissionState {
+  const stored = readStoredNodeAgentPermissionPolicy(node)
+  const agent = resolveAgentForWorkNode(node)
+  const effective = agent && session
+    ? session.os.manager.getEffectivePermission(agent.id, agent.role, agent.getDepth())
+    : null
+  const deniedTools = new Set<string>([
+    ...(effective?.deniedTools ?? []),
+    ...(stored?.deniedTools ?? []),
+  ])
+  return {
+    allowBash: !deniedTools.has('bash'),
+    allowFileWrite: !deniedTools.has('file_write'),
+    allowWebFetch: !deniedTools.has('web_fetch'),
+    canCreateChild: stored?.canCreateChild ?? effective?.canCreateChild ?? false,
+    approvalPolicy: normalizeNodeApprovalPolicy(stored?.approvalPolicy),
+  }
+}
+
+function buildStoredNodeAgentPermissionPolicy(state: PepaNodeAgentPermissionState): StoredNodeAgentPermissionPolicy {
+  const deniedTools: string[] = []
+  if (!state.allowBash) deniedTools.push('bash')
+  if (!state.allowFileWrite) deniedTools.push('file_write')
+  if (!state.allowWebFetch) deniedTools.push('web_fetch')
+  return {
+    deniedTools,
+    canCreateChild: state.canCreateChild,
+    approvalPolicy: state.approvalPolicy,
+  }
+}
+
+function buildNodeAgentPermissionOverride(agent: Agent, state: PepaNodeAgentPermissionState): Partial<RolePermission> {
+  if (!session) return {}
+  const effective = session.os.manager.getEffectivePermission(agent.id, agent.role, agent.getDepth())
+  const preservedDeniedTools = effective.deniedTools.filter(
+    (tool) => !NODE_AGENT_PERMISSION_TOOLS.includes(tool as (typeof NODE_AGENT_PERMISSION_TOOLS)[number]),
+  )
+  if (!state.allowBash) preservedDeniedTools.push('bash')
+  if (!state.allowFileWrite) preservedDeniedTools.push('file_write')
+  if (!state.allowWebFetch) preservedDeniedTools.push('web_fetch')
+  return {
+    ...(session.os.manager.policy.overrides.get(agent.id) ?? {}),
+    deniedTools: uniqueStringValues(preservedDeniedTools),
+    canCreateChild: state.canCreateChild,
+  }
+}
+
+function applyNodeAgentPermissionState(node: WorkNode, state: PepaNodeAgentPermissionState): void {
+  if (!session) return
+  session.workTreeKernel.patchNodeMetadata(node.id, {
+    agentPermissionPolicy: buildStoredNodeAgentPermissionPolicy(state),
+  })
+  const agent = resolveAgentForWorkNode(node)
+  if (!agent) return
+  const overrides = new Map(session.os.manager.policy.overrides)
+  overrides.set(agent.id, buildNodeAgentPermissionOverride(agent, state))
+  session.os.manager.setPolicy({ overrides })
+}
+
+function syncStoredNodeAgentPermissionPolicies(): void {
+  if (!session) return
+  const overrides = new Map(session.os.manager.policy.overrides)
+  let touched = false
+  for (const node of Object.values(session.workTreeKernel.snapshot().nodes)) {
+    const stored = readStoredNodeAgentPermissionPolicy(node)
+    const agent = resolveAgentForWorkNode(node)
+    if (!stored || !agent) continue
+    overrides.set(agent.id, buildNodeAgentPermissionOverride(agent, resolveNodeAgentPermissionState(node)))
+    touched = true
+  }
+  if (touched) session.os.manager.setPolicy({ overrides })
+}
+
+function buildNodeEditorModelOptions(): PepaNodeEditorModelOption[] {
+  if (!session) return []
+  return Object.entries(session.ws.getModels().models)
+    .map(([id, definition]) => ({
+      id,
+      label: definition.name || id,
+      provider: definition.provider,
+    }))
+    .sort((left, right) => left.id.localeCompare(right.id))
+}
+
+function buildNodeEditorStatus(targetNode: WorkNode, mode: 'modify' | 'create-child'): PepaNodeEditorStatus {
+  if (!session) throw new Error('无活跃 PepaPico runtime session')
+  const parentNode = targetNode.parentId ? session.workTreeKernel.getNode(targetNode.parentId) : null
+  const editableAreas = resolveEditableAreasForNode(targetNode)
+  const currentModelId = mode === 'create-child'
+    ? session.ws.getModels().worker.modelId
+    : getStoredNodeModelId(targetNode) ?? getAgentAssignedModelId(resolveAgentForWorkNode(targetNode) ?? session.coordinator)
+  const currentModelName = currentModelId
+    ? (session.ws.getModels().models[currentModelId]?.name ?? currentModelId)
+    : ''
+  return {
+    mode,
+    nodeId: targetNode.id,
+    nodeName: targetNode.name,
+    parentNodeId: parentNode?.id ?? null,
+    parentNodeName: parentNode?.name ?? null,
+    goal: mode === 'create-child' ? '' : targetNode.goal,
+    modelId: currentModelId ?? null,
+    modelName: currentModelName,
+    availableModels: buildNodeEditorModelOptions(),
+    availableWorkAreas: editableAreas.map((area) => ({ id: area.id, name: area.name, localPath: getLocalFileRoot(area) ?? undefined })),
+    selectedWorkAreaIds: mode === 'create-child'
+      ? (editableAreas[0] ? [editableAreas[0].id] : [])
+      : targetNode.grant.workAreaIds.filter((areaId) => editableAreas.some((area) => area.id === areaId)),
+    availableCapabilities: [...WORKTREE_CAPABILITIES],
+    selectedCapabilities: [...targetNode.grant.capabilities],
+    agentPermissions: resolveNodeAgentPermissionState(targetNode),
+    portal: resolveNodePortalState(targetNode),
+    canEditGoal: canCliPermissionNodeReviseGoalForNode(targetNode),
+    canEditModel: canCliPermissionNodeSelectModelForNode(targetNode),
+    canCreateChild: canCliPermissionNodeCreateChildForNode(targetNode),
+    canAuthorizeNode: canCliPermissionNodeAuthorizeAgentForNode(targetNode),
+    canAddWorkArea: canCliPermissionNodeAddWorkAreaForNode(targetNode),
+  }
+}
+
+function normalizeNodeEditorCapabilities(values: Capability[] | undefined, fallback: Capability[]): Capability[] {
+  if (!values) return [...fallback]
+  return uniqueStringValues(values.filter((value) => WORKTREE_CAPABILITIES.includes(value)))
+}
+
+function applyNodeAuthorizationFromEditor(
+  targetNode: WorkNode,
+  input: {
+    workAreaIds?: string[]
+    capabilities?: Capability[]
+    allowBash?: boolean
+    allowFileWrite?: boolean
+    allowWebFetch?: boolean
+    canCreateChild?: boolean
+    approvalPolicy?: PepaNodeApprovalPolicy
+  },
+): void {
+  if (!session) return
+  const sourceNodeId = getCliPermissionNode()?.id ?? getCliWorkTreeBinding()?.nodeId
+  if (!sourceNodeId) throw new Error('当前无法解析用于更新节点授权的权限节点')
+  const editableAreas = resolveEditableAreasForNode(targetNode)
+  const editableAreaIds = new Set(editableAreas.map((area) => area.id))
+  const nextWorkAreaIds = input.workAreaIds
+    ? uniqueStringValues(input.workAreaIds.filter((areaId) => editableAreaIds.has(areaId)))
+    : [...targetNode.grant.workAreaIds]
+  const nextCapabilities = normalizeNodeEditorCapabilities(input.capabilities, targetNode.grant.capabilities)
+  session.workTreeKernel.applyNodeDirective(sourceNodeId, targetNode.id, {
+    type: 'update-grant',
+    grant: {
+      workAreaIds: nextWorkAreaIds,
+      capabilities: nextCapabilities,
+      resourceIds: targetNode.grant.resourceIds,
+      delegateScopes: uniqueStringValues(nextWorkAreaIds),
+    },
+    reason: '桌面节点授权修改',
+  })
+
+  const currentState = resolveNodeAgentPermissionState(targetNode)
+  applyNodeAgentPermissionState(targetNode, {
+    allowBash: input.allowBash ?? currentState.allowBash,
+    allowFileWrite: input.allowFileWrite ?? currentState.allowFileWrite,
+    allowWebFetch: input.allowWebFetch ?? currentState.allowWebFetch,
+    canCreateChild: input.canCreateChild ?? currentState.canCreateChild,
+    approvalPolicy: input.approvalPolicy ?? currentState.approvalPolicy,
+  })
+  saveCurrentSessionSnapshot()
+}
+
+function addLocalWorkAreaToNodeFromEditor(targetNode: WorkNode, pathValue: string): WorkArea {
+  if (!session) throw new Error('无活跃 PepaPico runtime session')
+  const permissionNode = getCliPermissionNode()
+  if (!permissionNode) throw new Error('当前无法解析用于增加工作区的权限节点')
+  if (permissionNode.id !== session.workTreeKernel.getRootNode().id && !permissionNode.grant.capabilities.includes('intervene')) {
+    throw new Error(`当前最高权限节点 ${permissionNode.id} 缺少 intervene 能力，无法授权新的工作路径`)
+  }
+
+  const absPath = resolve(pathValue)
+  if (!existsSync(absPath)) throw new Error(`本地路径不存在: ${absPath}`)
+
+  const area = findWorkAreaByLocalPath(absPath) ?? session.workTreeKernel.createWorkArea({
+    name: basename(absPath) || absPath,
+    ownerNodeId: permissionNode.id,
+    goal: `授权工作路径 ${absPath} 给节点 ${targetNode.name}`,
+    resources: [{
+      type: 'local-file',
+      title: basename(absPath) || absPath,
+      uri: absPath,
+      metadata: { scope: 'node-editor-grant', targetNodeId: targetNode.id },
+    }],
+    metadata: {
+      kind: 'node-editor-workspace',
+      grantedByNodeId: permissionNode.id,
+      targetNodeId: targetNode.id,
+    },
+  })
+
+  if (!targetNode.grant.workAreaIds.includes(area.id)) {
+    const nextWorkAreaIds = uniqueStringValues([...targetNode.grant.workAreaIds, area.id])
+    const nextDelegateScopes = targetNode.grant.delegateScopes
+      ? uniqueStringValues([...targetNode.grant.delegateScopes, area.id])
+      : undefined
+    session.workTreeKernel.applyNodeDirective(permissionNode.id, targetNode.id, {
+      type: 'update-grant',
+      grant: {
+        workAreaIds: nextWorkAreaIds,
+        capabilities: [...targetNode.grant.capabilities],
+        resourceIds: targetNode.grant.resourceIds,
+        delegateScopes: nextDelegateScopes,
+      },
+      reason: `桌面节点授权增加工作路径 ${absPath}`,
+    })
+    saveCurrentSessionSnapshot()
+  }
+
+  return area
 }
 
 function getCliFocusedNode(): WorkNode | null {
@@ -3816,89 +5820,15 @@ async function createFocusedChildNode(args: string[]): Promise<void> {
   }
 
   try {
-    const agentsCfg = session.ws.getAgentsConfig()
-    const resolvedModel = await ensureModelProviderReady(session.ws, modelId)
-    const assignedBy: ModelAssignmentSource = parsed.modelId ? 'manual' : 'worker'
-    const childAgentName = buildNodeCreateAgentName(parsed.name, parsed.agentName)
-
-    let runtimeBinding = authority.agent.runtimeBinding
-    if (runtimeBinding) {
-      runtimeBinding = {
-        ...runtimeBinding,
-        modelSelection: {
-          modelId,
-          assignedBy,
-        },
-        providerDeployment: runtimeBinding.providerDeployment?.providerKey === resolvedModel.definition.provider
-          ? runtimeBinding.providerDeployment
-          : undefined,
-      }
-    }
-
-    const runtimeBindingPrompt = formatAgentRuntimeBindingForPrompt(runtimeBinding)
-    const child = authority.agent.createChild({
-      name: childAgentName,
-      role: 'worker',
-      systemPrompt: [
-        agentsCfg.workerPromptTemplate
-          .replace('{{name}}', childAgentName)
-          .replace('{{task}}', parsed.goal)
-          + `\n\n${buildActualCliCommandGuidance()}`,
-        `项目路径: ${session.ws.projectPath}`,
-        runtimeBindingPrompt,
-      ].filter(Boolean).join('\n\n'),
-      provider: resolvedModel.provider,
-      model: resolvedModel.definition.name,
-      tools: authority.agent.tools.filter((tool) => tool.name !== 'sub_agent'),
-      watchTags: [...agentsCfg.defaultWatchTags],
-      autonomous: agentsCfg.autonomousDefaults,
-      driftGuard: getDriftGuardSetupForGoal(agentsCfg, parsed.goal),
-    })
-    session.os.runtime.registerAgent(child)
-    session.os.manager.register(child.id, child.role, child.getDepth())
-    const childGoal = session.os.manager.createGoal(child.id, parsed.goal, [], authority.agent.id)
-
-    const childNode = session.workTreeKernel.delegateNode(parentNode.id, {
+    const childNode = await createChildNodeUnderParent({
+      parentNode,
+      activeArea,
       name: parsed.name,
-      areaAgentId: buildNodeCreateAreaAgentId(childAgentName),
       goal: parsed.goal,
-      grant: {
-        workAreaIds: [activeArea.id],
-        capabilities: uniqueStringValues([...parentNode.grant.capabilities]),
-        resourceIds: parentNode.grant.resourceIds,
-        delegateScopes: [activeArea.id],
-      },
-      metadata: {
-        origin: 'cli-node-create',
-        parentAgentId: authority.agent.id,
-        parentNodeId: parentNode.id,
-        requestedBy: createCurrentCliActorBinding().subject.id,
-        goalNodeId: childGoal.id,
-        agentId: child.id,
-        agentName: child.name,
-      },
+      agentName: parsed.agentName,
+      modelId,
     })
-
-    child.setRuntimeBinding({
-      ...(runtimeBinding ?? {}),
-      worktree: createWorkTreeBinding(session.workTreeKernel, childNode.id, activeArea.id),
-      modelSelection: {
-        modelId,
-        assignedBy,
-      },
-      providerDeployment: ensureNodeProviderDeploymentBinding(
-        session.ws,
-        session.workTreeKernel,
-        childNode.id,
-        resolvedModel.definition.provider,
-        resolvedModel.definition.name,
-      ),
-    })
-
-    syncSessionRuntimeIdentity()
-    setCliFocusedWorkspace(childNode.id, activeArea.id)
-    saveCurrentSessionSnapshot()
-    ok(`已创建子节点 ${parsed.name} -> authority agent ${child.name} (${modelId})`)
+    ok(`已创建子节点 ${childNode.name}`)
     info(`父节点: ${parentNode.name} · 工作区: ${activeArea.name}`)
     if (authority.fallback && authority.node.id !== session.workTreeKernel.getRootNode().id) {
       info(`当前聚焦节点尚无本地 authority agent；新 agent 已挂到 ${authority.agent.name} 下管理`)
@@ -3906,6 +5836,115 @@ async function createFocusedChildNode(args: string[]): Promise<void> {
   } catch (error) {
     warn(`创建子节点失败: ${error instanceof Error ? error.message : String(error)}`)
   }
+}
+
+async function createChildNodeUnderParent(input: {
+  parentNode: WorkNode
+  activeArea: WorkArea
+  grantedAreas?: WorkArea[]
+  name: string
+  goal: string
+  agentName?: string
+  modelId?: string
+  portal?: PortalNodeProperties
+}): Promise<WorkNode> {
+  if (!session) throw new Error('当前不在任何项目环境中')
+  const authority = resolveAuthorityAgentForNode(input.parentNode)
+  if (!authority) throw new Error('当前没有可用于创建子节点的 authority agent')
+
+  const modelsCfg = session.ws.getModels()
+  const modelId = input.modelId ?? modelsCfg.worker.modelId
+  if (!modelsCfg.models[modelId]) throw new Error(`模型不存在: ${modelId}`)
+
+  const agentsCfg = session.ws.getAgentsConfig()
+  const resolvedModel = await ensureModelProviderReady(session.ws, modelId)
+  const assignedBy: ModelAssignmentSource = input.modelId ? 'manual' : 'worker'
+  const childAgentName = buildNodeCreateAgentName(input.name, input.agentName)
+
+  let runtimeBinding = authority.agent.runtimeBinding
+  if (runtimeBinding) {
+    runtimeBinding = {
+      ...runtimeBinding,
+      modelSelection: {
+        modelId,
+        assignedBy,
+      },
+      providerDeployment: runtimeBinding.providerDeployment?.providerKey === resolvedModel.definition.provider
+        ? runtimeBinding.providerDeployment
+        : undefined,
+    }
+  }
+
+  const runtimeBindingPrompt = formatAgentRuntimeBindingForPrompt(runtimeBinding)
+  const child = authority.agent.createChild({
+    name: childAgentName,
+    role: 'worker',
+    systemPrompt: [
+      agentsCfg.workerPromptTemplate
+        .replace('{{name}}', childAgentName)
+        .replace('{{task}}', input.goal)
+        + `\n\n${buildActualCliCommandGuidance()}`,
+      `项目路径: ${session.ws.projectPath}`,
+      runtimeBindingPrompt,
+      input.portal?.enabled ? buildPortalAgentGuidance(input.portal) : '',
+    ].filter(Boolean).join('\n\n'),
+    provider: resolvedModel.provider,
+    model: resolvedModel.definition.name,
+    tools: authority.agent.tools.filter((tool) => tool.name !== 'sub_agent'),
+    watchTags: [...agentsCfg.defaultWatchTags],
+    autonomous: agentsCfg.autonomousDefaults,
+    driftGuard: getDriftGuardSetupForGoal(agentsCfg, input.goal),
+  })
+  session.os.runtime.registerAgent(child)
+  session.os.manager.register(child.id, child.role, child.getDepth())
+  const childGoal = session.os.manager.createGoal(child.id, input.goal, [], authority.agent.id)
+  const grantedAreaIds = uniqueStringValues((input.grantedAreas?.length ? input.grantedAreas : [input.activeArea]).map((area) => area.id))
+
+  const childNode = session.workTreeKernel.delegateNode(input.parentNode.id, {
+    name: input.name,
+    areaAgentId: buildNodeCreateAreaAgentId(childAgentName),
+    goal: input.goal,
+    grant: {
+      workAreaIds: grantedAreaIds,
+      capabilities: uniqueStringValues([...input.parentNode.grant.capabilities]),
+      resourceIds: input.parentNode.grant.resourceIds,
+      delegateScopes: grantedAreaIds,
+    },
+    metadata: {
+      origin: 'cli-node-create',
+      parentAgentId: authority.agent.id,
+      parentNodeId: input.parentNode.id,
+      requestedBy: createCurrentCliActorBinding().subject.id,
+      goalNodeId: childGoal.id,
+      agentId: child.id,
+      agentName: child.name,
+    },
+  })
+
+  child.setRuntimeBinding({
+    ...(runtimeBinding ?? {}),
+    worktree: createWorkTreeBinding(session.workTreeKernel, childNode.id, input.activeArea.id),
+    modelSelection: {
+      modelId,
+      assignedBy,
+    },
+    providerDeployment: ensureNodeProviderDeploymentBinding(
+      session.ws,
+      session.workTreeKernel,
+      childNode.id,
+      resolvedModel.definition.provider,
+      resolvedModel.definition.name,
+    ),
+  })
+
+  if (input.portal?.enabled) {
+    applyNodePortalState(childNode, input.portal)
+  }
+
+  syncSessionRuntimeIdentity()
+  setCliFocusedWorkspace(childNode.id, input.activeArea.id)
+  saveCurrentSessionSnapshot()
+  return session.workTreeKernel.getNode(childNode.id) ?? childNode
 }
 
 function parsePortalMessageDirection(value: string | undefined): PortalMessageDirection | null {
@@ -4501,18 +6540,30 @@ async function applyNodeModelChange(targetNode: WorkNode, modelId: string): Prom
     return
   }
 
-  const agent = resolveAgentForWorkNode(targetNode)
-  if (!agent) {
-    warn(`节点 ${targetNode.name} 尚未绑定可修改模型的本地 authority agent`)
-    return
-  }
+  const resolvedModel = await ensureModelProviderReady(session.ws, modelId)
+  session.workTreeKernel.patchNodeMetadata(targetNode.id, {
+    agentModelId: modelId,
+    agentModelName: resolvedModel.definition.name,
+    agentProvider: resolvedModel.definition.provider,
+  })
+  ensureNodeProviderDeploymentBinding(
+    session.ws,
+    session.workTreeKernel,
+    targetNode.id,
+    resolvedModel.definition.provider,
+    resolvedModel.definition.name,
+  )
 
-  await ensureModelProviderReady(session.ws, modelId)
-  applyAgentModelRuntimeBinding(agent, session.ws, session.workTreeKernel, modelId, 'manual')
-  if (agent.role === 'coordinator') attachSubAgentTool(agent, session.ws, session.os)
+  const agent = resolveAgentForWorkNode(targetNode)
+  if (agent) {
+    applyAgentModelRuntimeBinding(agent, session.ws, session.workTreeKernel, modelId, 'manual')
+    if (agent.role === 'coordinator') attachSubAgentTool(agent, session.ws, session.os)
+    ok(`节点 ${targetNode.name} 的 authority agent 已切换到模型 ${modelId}`)
+  } else {
+    info(`节点 ${targetNode.name} 当前没有常驻本地 authority agent；已保存模型 ${modelId}，后续节点 agent 启动时沿用该配置`)
+  }
   syncSessionRuntimeIdentity()
   saveCurrentSessionSnapshot()
-  ok(`节点 ${targetNode.name} 的 authority agent 已切换到模型 ${modelId}`)
 }
 
 function applyNodeLifecycleDirective(targetNode: WorkNode, type: 'pause' | 'resume', reason: string): void {
@@ -4663,13 +6714,13 @@ async function handleNodeCommand(args: string[]): Promise<void> {
       return
     }
     if (mode === 'force') {
-      const nextGoal = args.slice(2).join(' ').trim()
-      if (!nextGoal) {
-        warn('用法: /node goal force <newGoal>')
+      const parsedTarget = parseOptionalNodeTargetArgs(args.slice(2))
+      const targetNode = parsedTarget.node
+      const nextGoal = parsedTarget.rest.join(' ').trim()
+      if (!targetNode || !nextGoal) {
+        warn('用法: /node goal force [nodeId|.|/|..] <newGoal>')
         return
       }
-      const targetNode = getFocusedNodeOrWarn()
-      if (!targetNode) return
       if (applyNodeGoalRevision(targetNode, nextGoal, 'CLI 强制修改节点目标')) {
         ok(`已强制修改节点目标: ${nextGoal}`)
       }
@@ -4677,7 +6728,7 @@ async function handleNodeCommand(args: string[]): Promise<void> {
     }
 
     log('  /node goal ai           进入当前聚焦节点的 AI 目标修订会话')
-    log('  /node goal force <newGoal>   直接强制修改当前聚焦节点目标')
+    log('  /node goal force [nodeId|.|/|..] <newGoal>   直接强制修改节点目标')
     return
   }
 
@@ -4691,7 +6742,7 @@ async function handleNodeCommand(args: string[]): Promise<void> {
   log('  /node resume [nodeId|.|/|..] [reason]   恢复节点')
   log('  /node grant <nodeId> <path> [capability...]   授权新的本地工作路径与能力')
   log('  /node goal ai           进入当前聚焦节点的 AI 目标修订会话')
-  log('  /node goal force <newGoal>   直接强制修改当前聚焦节点目标')
+  log('  /node goal force [nodeId|.|/|..] <newGoal>   直接强制修改节点目标')
 }
 
 function saveCurrentSessionSnapshot(): void {
@@ -5007,6 +7058,16 @@ function getAgentAssignedModelId(
   return session.ws.getModels()[fallbackTarget].modelId
 }
 
+function getStoredNodeModelId(node: WorkNode | null | undefined): string | null {
+  return typeof node?.metadata?.agentModelId === 'string' && node.metadata.agentModelId.trim()
+    ? node.metadata.agentModelId.trim()
+    : null
+}
+
+function getStoredNodeModelName(node: WorkNode | null | undefined): string {
+  return typeof node?.metadata?.agentModelName === 'string' ? node.metadata.agentModelName : ''
+}
+
 function getAgentProviderLabel(agent: Agent): string {
   try {
     if (session) {
@@ -5278,6 +7339,13 @@ export interface PepaPicoRuntimeSnapshot {
   projectPath: string
   projectName: string
   chatMode: ChatMode
+  accountId: string
+  accountLabel: string
+  accountRole: string | null
+  accountAuthorized: boolean
+  accountAuthorizationSource: string
+  accountAuthorizationReason: string | null
+  allowedInterventions: SupervisorCapability[]
   modelId: string | null
   modelName: string
   focusedNodeModelId: string | null
@@ -5285,7 +7353,7 @@ export interface PepaPicoRuntimeSnapshot {
   focusedNodeCanSelectModel: boolean
   focusedNodeId: string
   focusedNodeName: string
-  permissionNodeId: string
+  permissionNodeId: string | null
   permissionNodeLabel: string
   activeWorkAreaId: string
   pendingAttachments: number
@@ -5298,6 +7366,109 @@ export interface PepaPicoRuntimeOpenResult {
   session: PepaPicoRuntimeSession
   snapshot: PepaPicoRuntimeSnapshot
   output: string
+}
+
+export interface PepaNodeAuthorizationStatus {
+  nodeId: string
+  nodeName: string
+  accountId: string
+  accountLabel: string
+  permissionNodeId: string | null
+  permissionNodeLabel: string
+  accountAuthorized: boolean
+  accountAuthorizationReason: string | null
+  canApplyCode: boolean
+  canGenerateCode: boolean
+  canRefreshCodes: boolean
+  canSelectModel: boolean
+  codeVersion: number
+  availableInterventions: SupervisorCapability[]
+}
+
+export interface PepaNodeAuthorizationResult {
+  snapshot: PepaPicoRuntimeSnapshot
+  status: PepaNodeAuthorizationStatus
+  message?: string
+  generatedCode?: string
+}
+
+export type PepaNodeApprovalPolicy = 'inherit' | 'parent-agent' | 'human'
+
+export interface PepaNodeAgentPermissionState {
+  allowBash: boolean
+  allowFileWrite: boolean
+  allowWebFetch: boolean
+  canCreateChild: boolean
+  approvalPolicy: PepaNodeApprovalPolicy
+}
+
+export interface PepaNodePortalState {
+  enabled: boolean
+  ip: string
+  port?: number
+  endpoint: string
+  handshakeId: string
+  handshake: PortalLink['handshake'] | null
+  userAuthorizationCode: string
+  mailboxSize: number
+  localRole: PortalNodeRole
+  linkId: string | null
+  status: PortalLink['status'] | null
+}
+
+export interface PepaNodeEditorModelOption {
+  id: string
+  label: string
+  provider: string
+}
+
+export interface PepaNodeEditorWorkAreaOption {
+  id: string
+  name: string
+  localPath?: string
+}
+
+export interface PepaNodeEditorStatus {
+  mode: 'modify' | 'create-child'
+  nodeId: string
+  nodeName: string
+  parentNodeId: string | null
+  parentNodeName: string | null
+  goal: string
+  modelId: string | null
+  modelName: string
+  availableModels: PepaNodeEditorModelOption[]
+  availableWorkAreas: PepaNodeEditorWorkAreaOption[]
+  selectedWorkAreaIds: string[]
+  availableCapabilities: Capability[]
+  selectedCapabilities: Capability[]
+  agentPermissions: PepaNodeAgentPermissionState
+  portal: PepaNodePortalState
+  canEditGoal: boolean
+  canEditModel: boolean
+  canCreateChild: boolean
+  canAuthorizeNode: boolean
+  canAddWorkArea: boolean
+}
+
+export interface PepaNodeEditorResult {
+  snapshot: PepaPicoRuntimeSnapshot
+  status: PepaNodeEditorStatus
+  message?: string
+  portalHandshake?: {
+    action: 'start' | 'response' | 'verify'
+    linkId: string
+    challenge?: string
+    response?: string
+    expiresAt?: string
+    status?: string
+    rejectedReason?: string
+  }
+}
+
+export interface PepaKnowledgeGraphResult {
+  snapshot: PepaPicoRuntimeSnapshot
+  message?: string
 }
 
 export type PepaPicoTerminalInputKind = 'noop' | 'command' | 'chat' | 'exit' | 'blocked'
@@ -5338,9 +7509,22 @@ interface PicoUserState {
   context: UserSessionContext
 }
 
+interface CliProjectAuthorization {
+  accountId: string
+  accountLabel: string
+  role: string | null
+  authorized: boolean
+  source: 'local-root-client' | 'admin-default' | 'project-binding' | 'invalid-binding' | 'unbound-user'
+  permissionNodeId: string | null
+  permissionNodeLabel: string
+  allowedInterventions: SupervisorCapability[]
+  reason?: string
+}
+
 let session: Session | null = null
 let picoUserState: PicoUserState | null = null
 let externalUserContext: UserSessionContext | null = null
+let currentCliAuthorization: CliProjectAuthorization | null = null
 let embeddedRuntimeMode = false
 
 const DRIFT_GUARD_NUMERIC_KEYS = {
@@ -7101,15 +9285,17 @@ export function restorePepaPicoConversation(agentId: string, messages: ChatMessa
 
 export function focusPepaPicoWorkspace(nodeId: string, requestedAreaId?: string): PepaPicoRuntimeSnapshot {
   if (!session) throw new Error('无活跃 PepaPico runtime session')
+  const authorizationReason = getCliAuthorizationBlockReason()
+  if (authorizationReason) throw new Error(authorizationReason)
   const activeAreaId = session.cliView.activeWorkAreaId
   const focusedNodeId = session.cliView.focusedNodeId
-  const binding = getCliWorkTreeBinding()
-  if (!binding) throw new Error('当前会话未绑定 WorkTree')
+  const permissionNode = getCliPermissionNode()
+  if (!permissionNode) throw new Error('当前账号尚未绑定可用的项目权限节点')
 
   const targetNode = session.workTreeKernel.getNode(nodeId)
   if (!targetNode) throw new Error(`目标节点不存在: ${nodeId}`)
 
-  const readableAreas = listReadableAreasForNode(binding.nodeId, targetNode.id)
+  const readableAreas = listReadableAreasForNode(permissionNode.id, targetNode.id)
   if (readableAreas.length === 0) {
     throw new Error(`当前权限节点无法直接操作 ${targetNode.id} 的任何工作区`)
   }
@@ -7146,8 +9332,13 @@ async function dispatchPepaPicoTerminalInput(
 
   const { ws, os, coordinator } = session
   syncSessionRuntimeIdentity()
+  const authorizationReason = getCliAuthorizationBlockReason()
 
   if (!trimmed.startsWith('/')) {
+    if (authorizationReason) {
+      warn(authorizationReason)
+      return createPepaPicoTerminalResult('blocked')
+    }
     const target = resolveFocusedAuthorityAgent()
     if (!target) throw new Error('无法解析当前聚焦节点 authority agent')
     if (target.fallback && target.node.id !== session.workTreeKernel.getRootNode().id) {
@@ -7155,7 +9346,7 @@ async function dispatchPepaPicoTerminalInput(
     }
 
     const beforeMessages = cloneChatMessages(target.agent.messages)
-    const result = await runAuthorityAgentTurn(os, target.agent, trimmed, {
+    const result = await runAuthorityAgentTurn(os, target.agent, formatCliUserMessageForAgent(trimmed), {
       mode: session.chatMode,
       context: buildCoordinatorRunContext(ws, session.workTreeKernel, target.agent),
       signal: options?.signal,
@@ -7203,6 +9394,10 @@ async function dispatchPepaPicoTerminalInput(
 
   const [cmd, ...args] = trimmed.slice(1).split(/\s+/)
   const command = cmd.toLowerCase()
+  if (authorizationReason && !isAuthorizationFreeCommand(command)) {
+    warn(authorizationReason)
+    return createPepaPicoTerminalResult('blocked')
+  }
 
   switch (command) {
     case 'exit': case 'quit': case 'q':
@@ -7277,6 +9472,10 @@ async function dispatchPepaPicoTerminalInput(
     case 'node':
       if ((args[0] ?? '').toLowerCase() === 'goal' && (args[1] ?? '').toLowerCase() === 'ai') return blockEmbeddedCommand('/node goal ai 需要交互式输入；GUI 中请用 /node goal force <newGoal>')
       await handleNodeCommand(args)
+      return createPepaPicoTerminalResult('command')
+
+    case 'kg': case 'knowledge':
+      handleKnowledgeGraphCommand(args)
       return createPepaPicoTerminalResult('command')
 
     case 'portal':
@@ -7373,8 +9572,21 @@ async function dispatchPepaPicoTerminalInput(
   }
 }
 
-function enrichWorkTreeSnapshotWithRuntimeDetails(state: WorkTreeState): WorkTreeState {
+function enrichWorkTreeSnapshotWithRuntimeDetails(
+  state: WorkTreeState,
+  authorization: CliProjectAuthorization,
+): WorkTreeState {
   if (!session) return state
+  const permissionNode = authorization.permissionNodeId
+    ? session.workTreeKernel.getNode(authorization.permissionNodeId)
+    : null
+  const permissionCapabilitySet = new Set(permissionNode?.grant.capabilities ?? [])
+  const permissionNodeFullAuthority = permissionNode
+    ? isFullAuthorityNode(session.workTreeKernel, permissionNode)
+    : false
+  const permissionNodeCanIntervene = permissionNode
+    ? permissionNodeFullAuthority || permissionNode.grant.capabilities.includes('intervene')
+    : false
   for (const node of Object.values(state.nodes)) {
     const agent = resolveAgentForWorkNode(node)
     const metadata = { ...(node.metadata ?? {}) }
@@ -7395,6 +9607,36 @@ function enrichWorkTreeSnapshotWithRuntimeDetails(state: WorkTreeState): WorkTre
     if (providerDeployment?.defaultModel && typeof metadata.agentModelName !== 'string') {
       metadata.agentModelName = providerDeployment.defaultModel
     }
+
+    const withinPermissionScope = authorization.authorized && !!permissionNode && isNodeSelfOrDescendantOf(node.id, permissionNode.id)
+    const readableAreas = withinPermissionScope && permissionNode
+      ? listReadableAreasForNode(permissionNode.id, node.id)
+      : []
+    const effectiveCapabilities = withinPermissionScope
+      ? node.grant.capabilities.filter((capability) => permissionCapabilitySet.has(capability))
+      : []
+    const effectiveInterventions = authorization.authorized
+      ? authorization.allowedInterventions.filter((capability) => {
+        if (capability === 'view') return readableAreas.length > 0 || node.id === permissionNode?.id
+        return withinPermissionScope && permissionNodeCanIntervene
+      })
+      : []
+    metadata.currentAccountAccess = {
+      accountId: authorization.accountId,
+      accountLabel: authorization.accountLabel,
+      accountRole: authorization.role,
+      authorized: authorization.authorized,
+      source: authorization.source,
+      reason: authorization.reason ?? null,
+      permissionNodeId: authorization.permissionNodeId,
+      permissionNodeLabel: authorization.permissionNodeLabel,
+      withinPermissionScope,
+      readableAreaCount: readableAreas.length,
+      readableAreaIds: readableAreas.map((area) => area.id),
+      effectiveCapabilities,
+      allowedInterventions: effectiveInterventions,
+      canSelectModel: withinPermissionScope && (permissionNodeFullAuthority || effectiveCapabilities.includes('select-model')),
+    }
     node.metadata = Object.keys(metadata).length > 0 ? metadata : undefined
   }
   return state
@@ -7403,18 +9645,30 @@ function enrichWorkTreeSnapshotWithRuntimeDetails(state: WorkTreeState): WorkTre
 function createPepaPicoRuntimeSnapshot(): PepaPicoRuntimeSnapshot {
   if (!session) throw new Error('无活跃 PepaPico runtime session')
   const meta = session.ws.getMeta()
+  const authorization = getCurrentCliAuthorization() ?? resolveCurrentCliProjectAuthorization()
   const focusedNode = getCliFocusedNode() ?? session.workTreeKernel.getRootNode()
-  const permissionNode = getCliPermissionNode() ?? session.workTreeKernel.getRootNode()
+  const permissionNode = getCliPermissionNode()
   const modelId = getAgentAssignedModelId(session.coordinator, 'coordinator')
-  const focusedAgent = resolveAgentForWorkNode(focusedNode) ?? session.coordinator
-  const focusedNodeModelId = getAgentAssignedModelId(focusedAgent)
-  const focusedNodeModelName = focusedAgent.model ?? ''
-  const focusedNodeCanSelectModel = canCliPermissionNodeSelectModelForNode(focusedNode)
-  const workTreeState = enrichWorkTreeSnapshotWithRuntimeDetails(session.workTreeKernel.snapshot())
+  const focusedAgent = resolveAgentForWorkNode(focusedNode)
+  const focusedNodeModelId = focusedAgent
+    ? getAgentAssignedModelId(focusedAgent)
+    : getStoredNodeModelId(focusedNode)
+  const focusedNodeModelName = focusedAgent
+    ? (focusedAgent.model ?? '')
+    : getStoredNodeModelName(focusedNode)
+  const focusedNodeCanSelectModel = authorization.authorized && canCliPermissionNodeSelectModelForNode(focusedNode)
+  const workTreeState = enrichWorkTreeSnapshotWithRuntimeDetails(session.workTreeKernel.snapshot(), authorization)
   return {
     projectPath: session.ws.projectPath,
     projectName: meta.projectName,
     chatMode: session.chatMode,
+    accountId: authorization.accountId,
+    accountLabel: authorization.accountLabel,
+    accountRole: authorization.role,
+    accountAuthorized: authorization.authorized,
+    accountAuthorizationSource: authorization.source,
+    accountAuthorizationReason: authorization.reason ?? null,
+    allowedInterventions: [...authorization.allowedInterventions],
     modelId,
     modelName: session.coordinator.model ?? '',
     focusedNodeModelId,
@@ -7422,8 +9676,8 @@ function createPepaPicoRuntimeSnapshot(): PepaPicoRuntimeSnapshot {
     focusedNodeCanSelectModel,
     focusedNodeId: focusedNode.id,
     focusedNodeName: focusedNode.name,
-    permissionNodeId: permissionNode.id,
-    permissionNodeLabel: getCliPermissionNodeLabel(),
+    permissionNodeId: permissionNode?.id ?? null,
+    permissionNodeLabel: authorization.permissionNodeLabel,
     activeWorkAreaId: session.cliView.activeWorkAreaId,
     pendingAttachments: session.pendingAttachments.length,
     pendingAttachmentNames: session.pendingAttachments.map((attachment) => attachment.name),

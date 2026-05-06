@@ -1,0 +1,48 @@
+{
+  "id": "work-root-1778059466165-2",
+  "name": "test-gomoku-tree-root",
+  "parentId": null,
+  "childrenIds": [],
+  "areaAgentId": "work-root-1778059466165-2",
+  "grant": {
+    "workAreaIds": [
+      "work-area-1778059466177-5"
+    ],
+    "capabilities": [
+      "read",
+      "summarize",
+      "index",
+      "write",
+      "create-task",
+      "create-agent",
+      "push-card",
+      "schedule",
+      "delegate",
+      "approve",
+      "intervene",
+      "select-model",
+      "edit-providers",
+      "edit-models"
+    ],
+    "delegateScopes": [
+      "work-area-1778059466177-5"
+    ]
+  },
+  "goal": "托管项目 test-gomoku",
+  "progress": {
+    "status": "active",
+    "percent": 0,
+    "summary": "工作树已创建",
+    "blockers": [],
+    "updatedAt": "2026-05-06T09:24:26.171Z"
+  },
+  "duties": {
+    "management": true,
+    "reporting": true,
+    "distribution": true,
+    "supervised": true
+  },
+  "supervisors": [],
+  "createdAt": "2026-05-06T09:24:26.165Z",
+  "updatedAt": "2026-05-06T09:24:26.177Z"
+}

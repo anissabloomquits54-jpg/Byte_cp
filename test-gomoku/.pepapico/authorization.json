@@ -1,0 +1,58 @@
+{
+  "defaults": {
+    "localRootClient": {
+      "permissionNodeId": "root",
+      "allowedInterventions": [
+        "view",
+        "pause",
+        "resume",
+        "revise-goal",
+        "update-grant",
+        "recycle",
+        "user-authorize",
+        "node-authorize",
+        "approve"
+      ]
+    },
+    "admin": {
+      "permissionNodeId": "root",
+      "allowedInterventions": [
+        "view",
+        "pause",
+        "resume",
+        "revise-goal",
+        "update-grant",
+        "recycle",
+        "user-authorize",
+        "node-authorize",
+        "approve"
+      ]
+    },
+    "unboundUserMode": "deny"
+  },
+  "bindings": [
+    {
+      "userId": "85d502d3-f593-493e-b6fe-722bf65d1dfd",
+      "email": "ppp@pp.com",
+      "accountLabel": "wudipxd",
+      "permissionNodeId": "root",
+      "allowedInterventions": [
+        "view",
+        "pause",
+        "resume",
+        "revise-goal",
+        "update-grant",
+        "recycle",
+        "user-authorize",
+        "node-authorize",
+        "approve"
+      ],
+      "note": "首次在桌面端打开本地项目时自动绑定为本地项目拥有者"
+    }
+  ],
+  "codeState": {
+    "version": 1,
+    "secret": "f023159d973010a03e1c1aa7847809c928be45ea6d5a79dc",
+    "updatedAt": "2026-05-06T09:40:43.991Z"
+  }
+}

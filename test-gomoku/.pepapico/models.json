@@ -1,14 +1,17 @@
 {
+  "models": {
+    "openrouter-anthropic-claude-sonnet-4-5": {
+      "provider": "openrouter",
+      "name": "anthropic/claude-sonnet-4-5"
+    }
+  },
   "coordinator": {
-    "provider": "openrouter",
-    "model": "anthropic/claude-sonnet-4-5"
+    "modelId": "openrouter-anthropic-claude-sonnet-4-5"
   },
   "worker": {
-    "provider": "openrouter",
-    "model": "anthropic/claude-sonnet-4-5"
+    "modelId": "openrouter-anthropic-claude-sonnet-4-5"
   },
   "scanner": {
-    "provider": "openrouter",
-    "model": "anthropic/claude-sonnet-4-5"
+    "modelId": "openrouter-anthropic-claude-sonnet-4-5"
   }
 }

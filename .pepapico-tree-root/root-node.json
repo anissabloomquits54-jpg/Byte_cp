@@ -4,7 +4,8 @@
   "parentId": null,
   "childrenIds": [
     "work-node-001",
-    "work-node-1777988077973-1"
+    "work-node-1777988077973-1",
+    "work-node-1778056698595-1"
   ],
   "areaAgentId": "work-root-1777894133271-2",
   "grant": {
@@ -12,16 +13,20 @@
       "work-area-1777894133275-5"
     ],
     "capabilities": [
-      "approve",
-      "create-task",
-      "delegate",
-      "index",
-      "intervene",
-      "push-card",
       "read",
-      "schedule",
       "summarize",
-      "write"
+      "index",
+      "write",
+      "create-task",
+      "create-agent",
+      "push-card",
+      "schedule",
+      "delegate",
+      "approve",
+      "intervene",
+      "select-model",
+      "edit-providers",
+      "edit-models"
     ],
     "delegateScopes": [
       "work-area-1777894133275-5"
@@ -29,18 +34,18 @@
   },
   "goal": "托管项目 Byte_cp",
   "progress": {
-    "status": "blocked",
+    "status": "active",
     "percent": 0,
     "summary": "工作树已创建",
     "blockers": [
-      "模型执行失败: [deepseek] API error 400: {\"error\":{\"message\":\"messages.1:`tool_use` ids were found without `tool_result` blocks immediately after: call_01_CTcheIfftu5FQean3iPF2639. Each `tool_use` block must have a corresponding `tool_result` block in the next message.\",\"type\":\"invalid_request_error\",\"param\":null,\"code\":\"invalid_request_error\"}}"
+      "模型执行失败: fetch failed"
     ],
-    "updatedAt": "2026-05-05T14:28:00.167Z",
+    "updatedAt": "2026-05-06T10:40:03.966Z",
     "aggregate": {
-      "totalChildren": 2,
+      "totalChildren": 3,
       "completedChildren": 0,
       "blockedChildren": 0,
-      "activeChildren": 0,
+      "activeChildren": 1,
       "aggregatePercent": 0
     }
   },
@@ -52,5 +57,272 @@
   },
   "supervisors": [],
   "createdAt": "2026-05-04T11:28:53.271Z",
-  "updatedAt": "2026-05-05T14:28:00.167Z"
+  "updatedAt": "2026-05-06T10:40:03.966Z",
+  "metadata": {
+    "agentPermissionPolicy": {
+      "deniedTools": [
+        "bash",
+        "file_write"
+      ],
+      "canCreateChild": false,
+      "approvalPolicy": "inherit"
+    },
+    "kind": "portal-node",
+    "portalLinkId": "portal-link-1778022752600-3",
+    "portalVisibility": "black-box",
+    "portalRole": "parallel",
+    "portal": {
+      "enabled": true,
+      "handshakeId": "portal-95bdab6e-0db4-4174-b13b-811ba47bd5f6",
+      "mailboxSize": 100,
+      "localRole": "parallel",
+      "linkId": "portal-link-1778022752600-3",
+      "status": "pending-handshake"
+    },
+    "knowledgeGraph": {
+      "version": "0.1.0",
+      "scenario": "托管项目 Byte_cp",
+      "nodes": [
+        {
+          "id": "sync:objective:work-root-1777894133271-2",
+          "kind": "objective",
+          "title": "托管项目 Byte_cp",
+          "summary": "工作树已创建",
+          "status": "blocked",
+          "sourceNodeId": "work-root-1777894133271-2",
+          "tags": [
+            "worktree-node",
+            "objective",
+            "Byte_cp-tree-root"
+          ],
+          "metadata": {
+            "generatedBy": "alignment-sync",
+            "sourceNodeId": "work-root-1777894133271-2",
+            "kind": "objective"
+          }
+        },
+        {
+          "id": "sync:task:work-root-1777894133271-2",
+          "kind": "task",
+          "title": "Byte_cp-tree-root 执行项",
+          "summary": "工作树已创建",
+          "status": "blocked",
+          "sourceNodeId": "work-root-1777894133271-2",
+          "tags": [
+            "worktree-node",
+            "task",
+            "Byte_cp-tree-root"
+          ],
+          "metadata": {
+            "generatedBy": "alignment-sync",
+            "sourceNodeId": "work-root-1777894133271-2",
+            "kind": "task"
+          }
+        },
+        {
+          "id": "sync:objective:work-node-001",
+          "kind": "objective",
+          "title": "探索并索引项目 Byte_cp 的完整代码结构，生成项目导航报告",
+          "summary": "等待启动",
+          "status": "active",
+          "sourceNodeId": "work-node-001",
+          "tags": [
+            "worktree-node",
+            "objective",
+            "project-explorer"
+          ],
+          "metadata": {
+            "generatedBy": "alignment-sync",
+            "sourceNodeId": "work-node-001",
+            "kind": "objective"
+          }
+        },
+        {
+          "id": "sync:task:work-node-001",
+          "kind": "task",
+          "title": "project-explorer 执行项",
+          "summary": "等待启动",
+          "status": "active",
+          "sourceNodeId": "work-node-001",
+          "tags": [
+            "worktree-node",
+            "task",
+            "project-explorer"
+          ],
+          "metadata": {
+            "generatedBy": "alignment-sync",
+            "sourceNodeId": "work-node-001",
+            "kind": "task"
+          }
+        },
+        {
+          "id": "sync:objective:work-node-1777988077973-1",
+          "kind": "objective",
+          "title": "[--agent aab] [--model ]",
+          "summary": "等待启动",
+          "status": "pending",
+          "sourceNodeId": "work-node-1777988077973-1",
+          "tags": [
+            "worktree-node",
+            "objective",
+            "aaa"
+          ],
+          "metadata": {
+            "generatedBy": "alignment-sync",
+            "sourceNodeId": "work-node-1777988077973-1",
+            "kind": "objective"
+          }
+        },
+        {
+          "id": "sync:task:work-node-1777988077973-1",
+          "kind": "task",
+          "title": "aaa 执行项",
+          "summary": "等待启动",
+          "status": "pending",
+          "sourceNodeId": "work-node-1777988077973-1",
+          "tags": [
+            "worktree-node",
+            "task",
+            "aaa"
+          ],
+          "metadata": {
+            "generatedBy": "alignment-sync",
+            "sourceNodeId": "work-node-1777988077973-1",
+            "kind": "task"
+          }
+        },
+        {
+          "id": "sync:objective:work-node-1777991280167-3",
+          "kind": "objective",
+          "title": "独立子任务处理节点",
+          "summary": "手动恢复",
+          "status": "active",
+          "sourceNodeId": "work-node-1777991280167-3",
+          "tags": [
+            "worktree-node",
+            "objective",
+            "aab"
+          ],
+          "metadata": {
+            "generatedBy": "alignment-sync",
+            "sourceNodeId": "work-node-1777991280167-3",
+            "kind": "objective"
+          }
+        },
+        {
+          "id": "sync:task:work-node-1777991280167-3",
+          "kind": "task",
+          "title": "aab 执行项",
+          "summary": "手动恢复",
+          "status": "active",
+          "sourceNodeId": "work-node-1777991280167-3",
+          "tags": [
+            "worktree-node",
+            "task",
+            "aab"
+          ],
+          "metadata": {
+            "generatedBy": "alignment-sync",
+            "sourceNodeId": "work-node-1777991280167-3",
+            "kind": "task"
+          }
+        }
+      ],
+      "edges": [
+        {
+          "id": "sync:edge:task-belongs:work-root-1777894133271-2",
+          "kind": "belongs-to",
+          "fromId": "sync:task:work-root-1777894133271-2",
+          "toId": "sync:objective:work-root-1777894133271-2",
+          "summary": "节点执行项归属于该节点目标",
+          "metadata": {
+            "generatedBy": "alignment-sync",
+            "sourceNodeId": "work-root-1777894133271-2",
+            "kind": "task-belongs"
+          }
+        },
+        {
+          "id": "sync:edge:task-belongs:work-node-001",
+          "kind": "belongs-to",
+          "fromId": "sync:task:work-node-001",
+          "toId": "sync:objective:work-node-001",
+          "summary": "节点执行项归属于该节点目标",
+          "metadata": {
+            "generatedBy": "alignment-sync",
+            "sourceNodeId": "work-node-001",
+            "kind": "task-belongs"
+          }
+        },
+        {
+          "id": "sync:edge:objective-parent:work-node-001",
+          "kind": "belongs-to",
+          "fromId": "sync:objective:work-node-001",
+          "toId": "sync:objective:work-root-1777894133271-2",
+          "summary": "节点目标挂接到父节点目标",
+          "metadata": {
+            "generatedBy": "alignment-sync",
+            "sourceNodeId": "work-node-001",
+            "kind": "objective-parent"
+          }
+        },
+        {
+          "id": "sync:edge:task-belongs:work-node-1777988077973-1",
+          "kind": "belongs-to",
+          "fromId": "sync:task:work-node-1777988077973-1",
+          "toId": "sync:objective:work-node-1777988077973-1",
+          "summary": "节点执行项归属于该节点目标",
+          "metadata": {
+            "generatedBy": "alignment-sync",
+            "sourceNodeId": "work-node-1777988077973-1",
+            "kind": "task-belongs"
+          }
+        },
+        {
+          "id": "sync:edge:objective-parent:work-node-1777988077973-1",
+          "kind": "belongs-to",
+          "fromId": "sync:objective:work-node-1777988077973-1",
+          "toId": "sync:objective:work-root-1777894133271-2",
+          "summary": "节点目标挂接到父节点目标",
+          "metadata": {
+            "generatedBy": "alignment-sync",
+            "sourceNodeId": "work-node-1777988077973-1",
+            "kind": "objective-parent"
+          }
+        },
+        {
+          "id": "sync:edge:task-belongs:work-node-1777991280167-3",
+          "kind": "belongs-to",
+          "fromId": "sync:task:work-node-1777991280167-3",
+          "toId": "sync:objective:work-node-1777991280167-3",
+          "summary": "节点执行项归属于该节点目标",
+          "metadata": {
+            "generatedBy": "alignment-sync",
+            "sourceNodeId": "work-node-1777991280167-3",
+            "kind": "task-belongs"
+          }
+        },
+        {
+          "id": "sync:edge:objective-parent:work-node-1777991280167-3",
+          "kind": "belongs-to",
+          "fromId": "sync:objective:work-node-1777991280167-3",
+          "toId": "sync:objective:work-node-001",
+          "summary": "节点目标挂接到父节点目标",
+          "metadata": {
+            "generatedBy": "alignment-sync",
+            "sourceNodeId": "work-node-1777991280167-3",
+            "kind": "objective-parent"
+          }
+        }
+      ],
+      "updatedAt": "2026-05-06T08:14:26.042Z",
+      "metadata": {
+        "generatedBy": "alignment-sync",
+        "distributionModel": "local-first-control-plane",
+        "syncModel": "append-only-portal-mailbox",
+        "providerMesh": true,
+        "presenceModel": "ephemeral-awareness",
+        "lastSyncedAt": "2026-05-06T08:14:26.042Z"
+      }
+    }
+  }
 }

@@ -1,0 +1,54 @@
+{
+  "version": "0.1.0",
+  "updatedAt": "2026-05-06T09:40:44.007Z",
+  "activeByNode": {
+    "work-root-1778059466165-2": "session-2f6c1dc3-e892-4031-9200-1351887ff9b6"
+  },
+  "sessions": {
+    "session-2f6c1dc3-e892-4031-9200-1351887ff9b6": {
+      "id": "session-2f6c1dc3-e892-4031-9200-1351887ff9b6",
+      "nodeId": "work-root-1778059466165-2",
+      "agentId": "agent-1",
+      "activeWorkAreaId": "work-area-1778059466177-5",
+      "name": "Default",
+      "status": "active",
+      "createdAt": "2026-05-06T09:40:44.002Z",
+      "updatedAt": "2026-05-06T09:40:44.007Z",
+      "turns": [
+        {
+          "id": "turn-1778060444007-1",
+          "role": "system",
+          "text": "Pepa desktop host ready for test-gomoku.",
+          "createdAt": "2026-05-06T09:40:44.007Z",
+          "kind": "runtime",
+          "mode": "agent",
+          "thinkingMode": "off",
+          "meta": {
+            "sessionEpoch": "agent-1-session-1778060444002",
+            "sessionId": "session-2f6c1dc3-e892-4031-9200-1351887ff9b6",
+            "sessionNodeId": "work-root-1778059466165-2",
+            "sessionCreatedAt": "2026-05-06T09:40:44.002Z"
+          }
+        },
+        {
+          "id": "turn-1778060444007-2",
+          "role": "system",
+          "text": "ℹ .pepapico/ 已存在，使用现有工作区\nℹ 已从 tree root 恢复工作树: D:\\Users\\hobbibean\\Documents\\micro\\mixed\\Byte_cp\\test-gomoku\\.pepapico-tree-root\n✓ 顶层 Agent: test-gomoku-coordinator (openrouter-anthropic-claude-sonnet-4-5 -> anthropic/claude-sonnet-4-5)",
+          "createdAt": "2026-05-06T09:40:44.007Z",
+          "kind": "startup",
+          "mode": "agent",
+          "thinkingMode": "off",
+          "meta": {
+            "sessionEpoch": "agent-1-session-1778060444002",
+            "sessionId": "session-2f6c1dc3-e892-4031-9200-1351887ff9b6",
+            "sessionNodeId": "work-root-1778059466165-2",
+            "sessionCreatedAt": "2026-05-06T09:40:44.002Z"
+          }
+        }
+      ],
+      "checkpoints": {},
+      "thinkingMode": "off"
+    }
+  },
+  "lastNodeId": "work-root-1778059466165-2"
+}

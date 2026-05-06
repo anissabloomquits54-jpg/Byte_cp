@@ -18,6 +18,7 @@ export interface AuthUser {
   id: string
   email: string
   displayName: string
+  themeColor?: string
   role: UserRole
   status: UserStatus
   passwordSalt: string
@@ -72,9 +73,10 @@ export interface AuthAccountSummary {
   isPreferred: boolean
 }
 
-const DEFAULT_SESSION_TTL_MS = 1000 * 60 * 60 * 12
+const DEFAULT_SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 30
 const PASSWORD_MIN_LENGTH = 8
 const MAX_AUDIT_ITEMS = 200
+const DEFAULT_ACCOUNT_THEME_PALETTE = ['#e56b6f', '#f4a261', '#2a9d8f', '#457b9d', '#7b6cf6', '#d65db1', '#ef476f', '#118ab2']
 
 export function createUserAuthConfig(globalDir: string, overrides: Partial<UserAuthConfig> = {}): UserAuthConfig {
   const dataDir = overrides.dataDir ?? join(globalDir, 'auth')
@@ -142,6 +144,7 @@ export class UserAuthStore {
     if (preferredUserId) {
       const preferredSession = this.findLatestSessionForUser(preferredUserId)
       if (preferredSession) {
+        this.refreshSessionExpiry(preferredSession)
         return { session: preferredSession, user: this.getUserById(preferredUserId) }
       }
     }
@@ -149,6 +152,7 @@ export class UserAuthStore {
     const activeSessions = [...this.state.sessions].sort((left, right) => right.createdAt.localeCompare(left.createdAt))
     if (activeSessions.length === 1) {
       const [session] = activeSessions
+      this.refreshSessionExpiry(session)
       this.state.preferences.preferredUserId = session.userId
       this.save()
       return { session, user: this.getUserById(session.userId) }
@@ -161,6 +165,7 @@ export class UserAuthStore {
     this.cleanupExpiredSessions()
     const session = this.findLatestSessionForUser(userId)
     if (!session) return null
+    this.refreshSessionExpiry(session)
     this.state.preferences.preferredUserId = userId
     this.save()
     return { session, user: this.getUserById(userId) }
@@ -186,6 +191,7 @@ export class UserAuthStore {
       id: randomUUID(),
       email,
       displayName,
+      themeColor: resolveThemeColor(undefined, email),
       role: 'user',
       status: 'active',
       passwordSalt: passwordRecord.salt,
@@ -280,6 +286,8 @@ export class UserAuthStore {
       this.save()
       return null
     }
+    this.refreshSessionExpiry(session)
+    this.save()
     return { session, user }
   }
 
@@ -355,6 +363,21 @@ export class UserAuthStore {
     return user
   }
 
+  setUserThemeColor(userId: string, themeColor?: string): AuthUser {
+    const user = this.getUserById(userId)
+    user.themeColor = resolveThemeColor(themeColor, user.id || user.email)
+    user.updatedAt = nowIso()
+    this.audit({
+      type: 'user.theme_changed',
+      actorUserId: user.id,
+      actorEmail: user.email,
+      targetUserId: user.id,
+      detail: `更新账户主题色 ${user.email}`,
+    })
+    this.save()
+    return user
+  }
+
   private countActiveAdmins(excludingUserId?: string): number {
     return this.state.users.filter((user) => user.role === 'admin' && user.status === 'active' && user.id !== excludingUserId).length
   }
@@ -380,6 +403,10 @@ export class UserAuthStore {
     }
     this.state.sessions.unshift(session)
     return session
+  }
+
+  private refreshSessionExpiry(session: AuthSession): void {
+    session.expiresAt = new Date(Date.now() + (this.authConfig.sessionTtlMs ?? DEFAULT_SESSION_TTL_MS)).toISOString()
   }
 
   private syncPreferredUserAfterSessionChange(): void {
@@ -409,6 +436,7 @@ export class UserAuthStore {
         id: randomUUID(),
         email: normalizeEmail(this.authConfig.seedAdminEmail),
         displayName: 'Pepa Demo Admin',
+        themeColor: resolveThemeColor(undefined, this.authConfig.seedAdminEmail),
         role: 'admin',
         status: 'active',
         passwordSalt: passwordRecord.salt,
@@ -448,7 +476,12 @@ export class UserAuthStore {
         createdAt: nowIso(),
         updatedAt: nowIso(),
       },
-      users: parsed.users ?? [],
+      users: Array.isArray(parsed.users)
+        ? parsed.users.map((user) => ({
+          ...user,
+          themeColor: resolveThemeColor((user as Partial<AuthUser>)?.themeColor, (user as Partial<AuthUser>)?.id || (user as Partial<AuthUser>)?.email || 'account'),
+        }))
+        : [],
       sessions: parsed.sessions ?? [],
       audit: parsed.audit ?? [],
       preferences: parsed.preferences ?? {},
@@ -506,4 +539,13 @@ function verifyPassword(password: string, salt: string, hash: string): boolean {
 
 function nowIso(): string {
   return new Date().toISOString()
+}
+
+function resolveThemeColor(value: unknown, seed: string): string {
+  if (typeof value === 'string' && /^#[0-9a-fA-F]{6}$/.test(value.trim())) return value.trim().toLowerCase()
+  let hash = 0
+  for (const char of String(seed || 'account')) {
+    hash = ((hash << 5) - hash + char.charCodeAt(0)) | 0
+  }
+  return DEFAULT_ACCOUNT_THEME_PALETTE[Math.abs(hash) % DEFAULT_ACCOUNT_THEME_PALETTE.length]
 }

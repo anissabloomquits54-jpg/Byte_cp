@@ -3,15 +3,31 @@ import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { initGlobalConfig, resolveGlobalDir } from './global-config.ts'
+import {
+  applyModelProfileToProject,
+  applyProviderProfileToProject,
+  exportProjectModelsAsProfile,
+  exportProjectProvidersAsProfile,
+  getModelProfile,
+  getProviderProfile,
+  initGlobalConfig,
+  listModelProfiles,
+  listProviderProfiles,
+  resolveGlobalDir,
+} from './global-config.ts'
 import {
   focusPepaPicoWorkspace,
   getPepaPicoRuntimeSnapshot,
   getPepaPicoInteractiveSuggestions,
+  managePepaPicoKnowledgeGraph,
+  managePepaPicoNodeEditor,
+  managePepaPicoNodeAuthorization,
   openPepaPicoTerminalRuntime,
   restorePepaPicoConversation,
   runPepaPicoTerminalInput,
   setPepaPicoRuntimeUserContext,
+  type PepaNodeEditorStatus,
+  type PepaNodeAuthorizationStatus,
   type PepaPicoTerminalInputOptions,
   type PepaPicoRuntimeSnapshot,
   type PepaPicoTerminalInputResult,
@@ -21,6 +37,8 @@ import type { PepaChatMode, PepaShellCommandResult, PepaShellState, PepaThinking
 import type { ChatMessage } from './provider/types.ts'
 import { createUserAuthConfig, UserAuthStore } from './user-auth.ts'
 import type { AuthAccountSummary, AuthUser, UserAuthConfig, UserSessionContext } from './user-auth.ts'
+import { PepacooWorkspace } from './workspace.ts'
+import type { Capability, KnowledgeGraphSnapshot, SupervisorCapability, WorkNodeAlignmentContract } from './worktree/types.ts'
 
 type ElectronModule = typeof import('electron')
 type UiTurnRole = 'user' | 'assistant' | 'system'
@@ -51,6 +69,7 @@ interface UiState {
   busy: boolean
   startedAt: string
   sessions: UiSessionState
+  mate: UiMateState
 }
 
 interface UiSubmitResponse extends UiState {
@@ -132,12 +151,36 @@ interface UiPickAttachmentsResponse extends UiAttachmentResponse {
   canceled: boolean
 }
 
-type UiConfigKind = 'providers' | 'models' | 'appearance'
+interface UiPickDirectoryResponse {
+  canceled: boolean
+  filePath?: string
+}
+
+type UiConfigKind = 'providers' | 'models' | 'appearance' | 'project-theme'
+type UiPresetKind = 'providers' | 'models'
+type UiPresetAction = 'save-current' | 'apply'
 
 interface UiProjectFilesPayload {
   providersText: string
   modelsText: string
   appearanceText: string
+  projectThemeText?: string
+}
+
+interface UiSettingsInventoryEntry {
+  name: string
+  description?: string
+  updatedAt: string
+  lastSelectedAt?: string
+  summary: string
+  jsonText: string
+}
+
+interface UiPresetActionPayload {
+  kind: UiPresetKind
+  action: UiPresetAction
+  presetName: string
+  description?: string
 }
 
 interface UiAttachmentResponse extends UiState {
@@ -154,6 +197,7 @@ interface UiAccountUser {
   id: string
   email: string
   displayName: string
+  themeColor: string
   role: string
   status: string
 }
@@ -172,11 +216,82 @@ interface UiAccountState {
   globalDir: string
 }
 
+interface UiMateEntry {
+  key: string
+  userId: string | null
+  email: string
+  displayName: string
+  role: string
+  status: string
+  permissionNodeId: string | null
+  permissionNodeLabel: string
+  allowedInterventions: string[]
+  source: string
+  isCurrent: boolean
+  canManage: boolean
+  canIssueCode: boolean
+  canRemoveBinding: boolean
+  manageReason: string | null
+  bindingNote?: string
+}
+
+interface UiMateState {
+  collaborationEnabled: boolean
+  collaborationEndpoint: string
+  pendingInvites: number
+  canManageMembers: boolean
+  currentPermissionNodeId: string | null
+  currentPermissionNodeLabel: string
+  entries: UiMateEntry[]
+}
+
 interface UiSettingsData {
   providersText: string
   modelsText: string
   appearanceText: string
+  projectThemeText: string
+  providerProfiles: UiSettingsInventoryEntry[]
+  modelProfiles: UiSettingsInventoryEntry[]
   account: UiAccountState
+}
+
+interface UiAuthResponse extends UiState {
+  settings: UiSettingsData
+}
+
+interface UiPresetActionResponse extends UiState {
+  settings: UiSettingsData
+  message?: string
+}
+
+interface UiNodeAuthorizationResponse {
+  state: UiState
+  status: PepaNodeAuthorizationStatus
+  message?: string
+  generatedCode?: string
+}
+
+interface UiNodeEditorResponse {
+  state: UiState
+  status: PepaNodeEditorStatus
+  message?: string
+  portalHandshake?: {
+    action: 'start' | 'response' | 'verify'
+    linkId: string
+    challenge?: string
+    response?: string
+    expiresAt?: string
+    status?: string
+    rejectedReason?: string
+  }
+}
+
+interface UiMateActionResponse extends UiState {
+  message?: string
+}
+
+interface UiKnowledgeActionResponse extends UiState {
+  message?: string
 }
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -189,6 +304,21 @@ const DEFAULT_APPEARANCE_TEXT = `${JSON.stringify({
   baseFontSize: 14,
   terminalFontSize: 13,
 }, null, 2)}\n`
+const DEFAULT_PROJECT_THEME_TEXT = `${JSON.stringify({
+  enabled: false,
+  accent: '#3d8bfd',
+}, null, 2)}\n`
+const DEFAULT_LOCAL_PROJECT_OWNER_INTERVENTIONS: SupervisorCapability[] = [
+  'view',
+  'pause',
+  'resume',
+  'revise-goal',
+  'update-grant',
+  'recycle',
+  'user-authorize',
+  'node-authorize',
+  'approve',
+]
 
 let snapshot: PepaPicoRuntimeSnapshot | null = null
 let shellState: PepaShellState | null = null
@@ -245,6 +375,7 @@ async function startDesktopApp(options: UiOptions): Promise<void> {
     featuredCommands: getDesktopCompletionSuggestions('/', 16),
     settings: getSettingsData(),
   }))
+  ipcMain.handle('pepa:settings', () => getSettingsData())
   ipcMain.handle('pepa:state', () => {
     snapshot = getPepaPicoRuntimeSnapshot()
     shellState = shellStateFromSnapshot(snapshot, shellState?.thinkingMode ?? 'off')
@@ -264,10 +395,20 @@ async function startDesktopApp(options: UiOptions): Promise<void> {
     clipboard.writeText(payload.text)
     return true
   })
-  ipcMain.handle('pepa:settings', () => getSettingsData())
+  ipcMain.handle('pepa:open-path', async (_event, payload: unknown) => {
+    if (!isPathPayload(payload)) throw new Error('Expected payload: { path: string }')
+    await openPathInFileManager(payload.path)
+    return true
+  })
   ipcMain.handle('pepa:save-config', (_event, payload: unknown) => {
     if (!isConfigPayload(payload)) throw new Error('Expected payload: { kind: providers|models|appearance, text: string }')
     return saveProjectConfig(payload.kind, payload.text)
+  })
+  ipcMain.handle('pepa:preset-action', async (_event, payload: unknown) => {
+    if (!isPresetActionPayload(payload)) {
+      throw new Error('Expected payload: { kind: providers|models, action: save-current|apply, presetName: string, description?: string }')
+    }
+    return handleSettingsPresetAction(payload)
   })
   ipcMain.handle('pepa:attach-files', async (_event, payload: unknown) => {
     if (!isAttachmentPayload(payload)) throw new Error('Expected payload: { paths: string[] }')
@@ -283,6 +424,14 @@ async function startDesktopApp(options: UiOptions): Promise<void> {
     }
     const attached = await attachFiles(result.filePaths)
     return { canceled: false, ...attached } satisfies UiPickAttachmentsResponse
+  })
+  ipcMain.handle('pepa:pick-directory', async () => {
+    const result = await dialog.showOpenDialog({
+      title: '选择本地工作区目录',
+      properties: ['openDirectory', 'createDirectory'],
+    })
+    if (result.canceled || !result.filePaths[0]) return { canceled: true } satisfies UiPickDirectoryResponse
+    return { canceled: false, filePath: resolve(result.filePaths[0]) } satisfies UiPickDirectoryResponse
   })
   ipcMain.handle('pepa:clear-attachments', async () => clearPendingAttachments())
   ipcMain.handle('pepa:remove-attachment', async (_event, payload: unknown) => {
@@ -308,14 +457,14 @@ async function startDesktopApp(options: UiOptions): Promise<void> {
   })
   ipcMain.handle('pepa:save-project', (_event, payload: unknown) => {
     if (!isProjectFilesPayload(payload)) {
-      throw new Error('Expected payload: { providersText: string, modelsText: string, appearanceText: string }')
+      throw new Error('Expected payload: { providersText: string, modelsText: string, appearanceText: string, projectThemeText?: string }')
     }
     saveProjectFiles(getSnapshot().projectPath, payload)
     return getSettingsData()
   })
   ipcMain.handle('pepa:save-project-as', async (_event, payload: unknown) => {
     if (!isProjectFilesPayload(payload)) {
-      throw new Error('Expected payload: { providersText: string, modelsText: string, appearanceText: string }')
+      throw new Error('Expected payload: { providersText: string, modelsText: string, appearanceText: string, projectThemeText?: string }')
     }
     const result = await dialog.showOpenDialog({
       title: '项目另存为',
@@ -328,7 +477,62 @@ async function startDesktopApp(options: UiOptions): Promise<void> {
   })
   ipcMain.handle('pepa:auth', (_event, payload: unknown) => {
     if (!isAuthPayload(payload)) throw new Error('Expected payload: { action: string }')
-    return handleAuthAction(payload)
+    handleAuthAction(payload)
+    snapshot = getPepaPicoRuntimeSnapshot()
+    shellState = shellStateFromSnapshot(snapshot, shellState?.thinkingMode ?? 'off')
+    return {
+      ...getUiState(),
+      settings: getSettingsData(),
+    } satisfies UiAuthResponse
+  })
+  ipcMain.handle('pepa:node-authorization', (_event, payload: unknown) => {
+    if (!isNodeAuthorizationPayload(payload)) {
+      throw new Error('Expected payload: { action: describe|apply-code|generate-code|refresh-codes, nodeId: string, code?: string, allowedInterventions?: string[] }')
+    }
+    const result = managePepaPicoNodeAuthorization(payload)
+    snapshot = result.snapshot
+    shellState = shellStateFromSnapshot(result.snapshot, shellState?.thinkingMode ?? 'off')
+    return {
+      state: getUiState(),
+      status: result.status,
+      message: result.message,
+      generatedCode: result.generatedCode,
+    } satisfies UiNodeAuthorizationResponse
+  })
+  ipcMain.handle('pepa:node-editor', async (_event, payload: unknown) => {
+    if (!isNodeEditorPayload(payload)) {
+      throw new Error('Expected payload: { action: describe-node|describe-create-child|apply-node|create-child|portal-handshake-*, nodeId: string, ... }')
+    }
+    const result = await managePepaPicoNodeEditor(payload)
+    snapshot = result.snapshot
+    shellState = shellStateFromSnapshot(result.snapshot, shellState?.thinkingMode ?? 'off')
+    return {
+      state: getUiState(),
+      status: result.status,
+      message: result.message,
+    } satisfies UiNodeEditorResponse
+  })
+  ipcMain.handle('pepa:mate-action', (_event, payload: unknown) => {
+    if (!isMateActionPayload(payload)) {
+      throw new Error('Expected payload: { action: remove-binding, userId?: string, email?: string }')
+    }
+    const result = handleMateAction(payload)
+    return {
+      ...getUiState(),
+      message: result.message,
+    } satisfies UiMateActionResponse
+  })
+  ipcMain.handle('pepa:knowledge-action', (_event, payload: unknown) => {
+    if (!isKnowledgeActionPayload(payload)) {
+      throw new Error('Expected payload: { action: save-node-alignment|save-root-graph|sync-graph-from-tree, ... }')
+    }
+    const result = managePepaPicoKnowledgeGraph(payload)
+    snapshot = result.snapshot
+    shellState = shellStateFromSnapshot(result.snapshot, shellState?.thinkingMode ?? 'off')
+    return {
+      ...getUiState(),
+      message: result.message,
+    } satisfies UiKnowledgeActionResponse
   })
   ipcMain.handle('pepa:set-mode', async (_event, payload: unknown) => {
     if (!isModePayload(payload)) throw new Error('Expected payload: { mode: agent|ask|plan }')
@@ -349,6 +553,17 @@ async function startDesktopApp(options: UiOptions): Promise<void> {
     }
     await initializeRuntime(result.filePaths[0], true)
     return { canceled: false, ...getUiState(), settings: getSettingsData() }
+  })
+  ipcMain.handle('pepa:open-project-window', async (_event, payload: unknown) => {
+    const mode = isOpenProjectPayload(payload) ? payload.mode : 'open'
+    const result = await dialog.showOpenDialog({
+      title: mode === 'new' ? '新窗口新建本地项目' : '新窗口打开本地项目',
+      properties: ['openDirectory', 'createDirectory'],
+    })
+    if (result.canceled || !result.filePaths[0]) return { canceled: true }
+    const projectPath = resolve(result.filePaths[0])
+    const pid = await spawnDetachedDesktopShell(projectPath)
+    return { canceled: false, projectPath, pid }
   })
 
   const createWindow = async (show = true): Promise<InstanceType<ElectronModule['BrowserWindow']>> => {
@@ -693,6 +908,7 @@ function getUiState(): UiState {
     busy,
     startedAt,
     sessions: getSessionState(),
+    mate: getMateState(),
   }
 }
 
@@ -794,11 +1010,35 @@ function activateSessionForNode(nodeId: string, sessionId?: string): void {
   currentAgentMessages = record.agentMessages ? cloneMessagesForUi(record.agentMessages) : null
   if (record.thinkingMode && shellState) shellState = { ...shellState, thinkingMode: record.thinkingMode }
   if (record.agentId && record.agentMessages?.length) {
-    snapshot = restorePepaPicoConversation(record.agentId, record.agentMessages)
-    shellState = shellStateFromSnapshot(snapshot, getShellState().thinkingMode)
+    try {
+      snapshot = restorePepaPicoConversation(record.agentId, record.agentMessages)
+      shellState = shellStateFromSnapshot(snapshot, getShellState().thinkingMode)
+    } catch {
+      record.agentId = getAgentIdForNode(record.nodeId)
+      record.agentMessages = undefined
+      record.checkpoints = {}
+      currentAgentMessages = null
+      turnRuntimeState = new Map()
+    }
   }
-  snapshot = focusPepaPicoWorkspace(record.nodeId, record.activeWorkAreaId)
-  shellState = shellStateFromSnapshot(snapshot, getShellState().thinkingMode)
+  const thinkingMode = getShellState().thinkingMode
+  try {
+    snapshot = focusPepaPicoWorkspace(record.nodeId, record.activeWorkAreaId)
+    shellState = shellStateFromSnapshot(snapshot, thinkingMode)
+  } catch (error) {
+    snapshot = getPepaPicoRuntimeSnapshot()
+    shellState = shellStateFromSnapshot(snapshot, thinkingMode)
+    if (!isRecoverableSessionFocusError(error)) throw error
+  }
+}
+
+function isRecoverableSessionFocusError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error)
+  return message.includes('尚未绑定项目权限')
+    || message.includes('绑定任何节点权限')
+    || message.includes('尚未绑定可用的项目权限节点')
+    || message.includes('无法直接操作')
+    || message.includes('不存在可读工作区')
 }
 
 function persistActiveSession(): void {
@@ -1161,6 +1401,9 @@ function getSettingsData(): UiSettingsData {
     providersText: readProjectConfig('providers'),
     modelsText: readProjectConfig('models'),
     appearanceText: readProjectConfig('appearance'),
+    projectThemeText: readProjectConfig('project-theme'),
+    providerProfiles: readSettingsProviderProfiles(),
+    modelProfiles: readSettingsModelProfiles(),
     account: getAccountState(),
   }
 }
@@ -1183,14 +1426,106 @@ function saveProjectConfig(kind: UiConfigKind, text: string): UiSettingsData {
   return getSettingsData()
 }
 
+function readSettingsProviderProfiles(): UiSettingsInventoryEntry[] {
+  return listProviderProfiles()
+    .map((name) => getProviderProfile(name))
+    .filter((profile): profile is NonNullable<ReturnType<typeof getProviderProfile>> => Boolean(profile))
+    .map((profile) => {
+      const providerCount = Object.keys(profile.providers.providers ?? {}).length
+      const defaultProvider = profile.providers.default || '未设置默认 provider'
+      return {
+        name: profile.name,
+        description: profile.description,
+        updatedAt: profile.updatedAt,
+        lastSelectedAt: profile.lastSelectedAt,
+        summary: `${providerCount} 个 provider · 默认 ${defaultProvider}`,
+        jsonText: `${JSON.stringify(profile.providers, null, 2)}\n`,
+      }
+    })
+    .sort(compareInventoryEntries)
+}
+
+function readSettingsModelProfiles(): UiSettingsInventoryEntry[] {
+  return listModelProfiles()
+    .map((name) => getModelProfile(name))
+    .filter((profile): profile is NonNullable<ReturnType<typeof getModelProfile>> => Boolean(profile))
+    .map((profile) => {
+      const modelCount = Object.keys(profile.models.models ?? {}).length
+      const coordinator = profile.models.coordinator?.modelId || '未设置 coordinator'
+      return {
+        name: profile.name,
+        description: profile.description,
+        updatedAt: profile.updatedAt,
+        lastSelectedAt: profile.lastSelectedAt,
+        summary: `${modelCount} 个 model · coordinator ${coordinator}`,
+        jsonText: `${JSON.stringify(profile.models, null, 2)}\n`,
+      }
+    })
+    .sort(compareInventoryEntries)
+}
+
+function compareInventoryEntries(left: UiSettingsInventoryEntry, right: UiSettingsInventoryEntry): number {
+  const leftRecent = left.lastSelectedAt ?? left.updatedAt
+  const rightRecent = right.lastSelectedAt ?? right.updatedAt
+  return rightRecent.localeCompare(leftRecent) || left.name.localeCompare(right.name)
+}
+
+async function handleSettingsPresetAction(payload: UiPresetActionPayload): Promise<UiPresetActionResponse> {
+  ensureRuntimeReady()
+  const presetName = payload.presetName.trim()
+  const projectPepapicDir = join(getSnapshot().projectPath, '.pepapico')
+  let message = ''
+
+  if (payload.kind === 'providers') {
+    if (payload.action === 'save-current') {
+      exportProjectProvidersAsProfile(projectPepapicDir, presetName, payload.description?.trim() || undefined)
+      message = `已保存 provider 预设到库存：${presetName}`
+    } else {
+      if (!applyProviderProfileToProject(presetName, projectPepapicDir)) {
+        throw new Error(`未找到 provider 库存预设：${presetName}`)
+      }
+      await refreshRuntimeProjectConfig()
+      message = `已应用 provider 库存预设：${presetName}`
+    }
+  } else if (payload.action === 'save-current') {
+    exportProjectModelsAsProfile(projectPepapicDir, presetName, payload.description?.trim() || undefined)
+    message = `已保存 model 预设到库存：${presetName}`
+  } else {
+    if (!applyModelProfileToProject(presetName, projectPepapicDir)) {
+      throw new Error(`未找到 model 库存预设：${presetName}`)
+    }
+    await refreshRuntimeProjectConfig()
+    message = `已应用 model 库存预设：${presetName}`
+  }
+
+  return {
+    ...getUiState(),
+    settings: getSettingsData(),
+    message,
+  }
+}
+
+async function refreshRuntimeProjectConfig(): Promise<void> {
+  const currentThinkingMode = shellState?.thinkingMode ?? 'off'
+  try {
+    const result = await runPepaPicoTerminalInput('/provider reload')
+    snapshot = result.snapshot
+    shellState = shellStateFromSnapshot(snapshot, currentThinkingMode)
+  } catch {
+    snapshot = getPepaPicoRuntimeSnapshot()
+    shellState = shellStateFromSnapshot(snapshot, currentThinkingMode)
+  }
+}
+
 function saveProjectFiles(projectPath: string, payload: UiProjectFilesPayload): UiProjectFilesPayload {
   const normalized: UiProjectFilesPayload = {
     providersText: normalizeJsonText(payload.providersText),
     modelsText: normalizeJsonText(payload.modelsText),
     appearanceText: normalizeJsonText(payload.appearanceText),
+    projectThemeText: normalizeJsonText(payload.projectThemeText || DEFAULT_PROJECT_THEME_TEXT),
   }
   for (const [kind, text] of Object.entries(normalized) as Array<[keyof UiProjectFilesPayload, string]>) {
-    const configKind = kind.replace('Text', '') as UiConfigKind
+    const configKind = projectPayloadKeyToConfigKind(kind)
     if (configKind === 'appearance') continue
     const configPath = getProjectConfigPathFor(projectPath, configKind)
     mkdirSync(dirname(configPath), { recursive: true })
@@ -1207,6 +1542,7 @@ function normalizeJsonText(text: string): string {
 
 function getDefaultProjectConfig(kind: UiConfigKind): string {
   if (kind === 'appearance') return DEFAULT_APPEARANCE_TEXT
+  if (kind === 'project-theme') return DEFAULT_PROJECT_THEME_TEXT
   return '{}\n'
 }
 
@@ -1234,6 +1570,13 @@ function getProjectConfigPathFor(projectPath: string, kind: UiConfigKind): strin
   return join(projectPath, '.pepapico', `${kind}.json`)
 }
 
+function projectPayloadKeyToConfigKind(kind: keyof UiProjectFilesPayload): UiConfigKind {
+  if (kind === 'providersText') return 'providers'
+  if (kind === 'modelsText') return 'models'
+  if (kind === 'appearanceText') return 'appearance'
+  return 'project-theme'
+}
+
 function getAccountState(): UiAccountState {
   const store = getAuthStore()
   authContext = authContext ?? store.resolvePreferredContext()
@@ -1245,8 +1588,212 @@ function getAccountState(): UiAccountState {
   }
 }
 
+function getMateState(): UiMateState {
+  const runtimeSnapshot = getSnapshot()
+  const workspace = new PepacooWorkspace(runtimeSnapshot.projectPath)
+  const authorizationConfig = workspace.getProjectAuthorizationConfig()
+  const collaboration = workspace.getCollaborationConfig()
+  const store = getAuthStore()
+  const users = store.listUsers()
+  const usersById = new Map(users.map((user) => [user.id, user]))
+  const usersByEmail = new Map(users.map((user) => [user.email.trim().toLowerCase(), user]))
+  const canManageMembers = Boolean(
+    runtimeSnapshot.accountAuthorized
+      && runtimeSnapshot.permissionNodeId
+      && runtimeSnapshot.allowedInterventions.includes('node-authorize'),
+  )
+  const entries = authorizationConfig.bindings
+    .map((binding) => buildMateEntry(binding, runtimeSnapshot, usersById, usersByEmail, canManageMembers))
+    .sort((left, right) => Number(right.isCurrent) - Number(left.isCurrent)
+      || Number(right.canManage) - Number(left.canManage)
+      || left.permissionNodeLabel.localeCompare(right.permissionNodeLabel)
+      || left.displayName.localeCompare(right.displayName))
+
+  const currentUser = authContext?.user
+  if (currentUser && runtimeSnapshot.accountAuthorized && !entries.some((entry) => entry.userId === currentUser.id)) {
+    entries.unshift({
+      key: `current:${currentUser.id}`,
+      userId: currentUser.id,
+      email: currentUser.email,
+      displayName: currentUser.displayName,
+      role: currentUser.role,
+      status: currentUser.status,
+      permissionNodeId: runtimeSnapshot.permissionNodeId,
+      permissionNodeLabel: runtimeSnapshot.permissionNodeLabel,
+      allowedInterventions: [...runtimeSnapshot.allowedInterventions],
+      source: runtimeSnapshot.accountAuthorizationSource,
+      isCurrent: true,
+      canManage: false,
+      canIssueCode: false,
+      canRemoveBinding: false,
+      manageReason: '当前登录账号',
+    })
+  }
+
+  return {
+    collaborationEnabled: collaboration.enabled,
+    collaborationEndpoint: collaboration.endpoint ?? collaboration.advertisedAddresses?.[0] ?? '',
+    pendingInvites: collaboration.invites.filter((invite) => invite.status === 'active').length,
+    canManageMembers,
+    currentPermissionNodeId: runtimeSnapshot.permissionNodeId,
+    currentPermissionNodeLabel: runtimeSnapshot.permissionNodeLabel,
+    entries,
+  }
+}
+
+function buildMateEntry(
+  binding: { userId?: string; email?: string; accountLabel?: string; permissionNodeId: string; allowedInterventions?: SupervisorCapability[]; note?: string },
+  runtimeSnapshot: PepaPicoRuntimeSnapshot,
+  usersById: Map<string, AuthUser>,
+  usersByEmail: Map<string, AuthUser>,
+  canManageMembers: boolean,
+): UiMateEntry {
+  const normalizedEmail = typeof binding.email === 'string' ? binding.email.trim().toLowerCase() : ''
+  const user = (binding.userId ? usersById.get(binding.userId) : undefined) ?? (normalizedEmail ? usersByEmail.get(normalizedEmail) : undefined)
+  const fallbackIdentity = binding.accountLabel || normalizedEmail || binding.userId || 'unknown-user'
+  const permissionNodeId = normalizeMatePermissionNodeId(binding.permissionNodeId, runtimeSnapshot)
+  const withinScope = Boolean(
+    permissionNodeId
+      && runtimeSnapshot.permissionNodeId
+      && isSnapshotNodeSelfOrDescendantOf(runtimeSnapshot, permissionNodeId, runtimeSnapshot.permissionNodeId),
+  )
+  const isCurrent = Boolean(user?.id && user.id === runtimeSnapshot.accountId)
+  const canManage = Boolean(canManageMembers && withinScope && !isCurrent)
+  return {
+    key: binding.userId ? `user:${binding.userId}` : `email:${normalizedEmail || binding.permissionNodeId}`,
+    userId: user?.id ?? binding.userId ?? null,
+    email: user?.email || normalizedEmail || '',
+    displayName: user?.displayName || fallbackIdentity,
+    role: user?.role ?? 'user',
+    status: user?.status ?? 'active',
+    permissionNodeId,
+    permissionNodeLabel: formatMatePermissionNodeLabel(permissionNodeId, binding.permissionNodeId, runtimeSnapshot),
+    allowedInterventions: [...new Set(binding.allowedInterventions ?? ['view'])],
+    source: 'project-binding',
+    isCurrent,
+    canManage,
+    canIssueCode: Boolean(canManage && permissionNodeId),
+    canRemoveBinding: canManage,
+    manageReason: canManage
+      ? null
+      : buildMateManageReason(isCurrent, permissionNodeId, withinScope, runtimeSnapshot, canManageMembers),
+    bindingNote: binding.note,
+  }
+}
+
+function buildMateManageReason(
+  isCurrent: boolean,
+  permissionNodeId: string | null,
+  withinScope: boolean,
+  runtimeSnapshot: PepaPicoRuntimeSnapshot,
+  canManageMembers: boolean,
+): string {
+  if (isCurrent) return '当前登录账号不能在这里移除自己'
+  if (!runtimeSnapshot.accountAuthorized) return runtimeSnapshot.accountAuthorizationReason ?? '当前账号尚未绑定项目权限'
+  if (!canManageMembers) return '当前账号没有节点授权权'
+  if (!runtimeSnapshot.permissionNodeId) return '当前账号没有可用的权限根'
+  if (!permissionNodeId) return '目标成员绑定的权限节点不存在'
+  if (!withinScope) return '目标成员不在你的授权子树内'
+  return '当前不可管理'
+}
+
+function normalizeMatePermissionNodeId(nodeId: string, runtimeSnapshot: PepaPicoRuntimeSnapshot): string | null {
+  const trimmed = String(nodeId || '').trim()
+  if (!trimmed) return null
+  if (trimmed === '/' || trimmed.toLowerCase() === 'root') return runtimeSnapshot.workTreeState.rootNodeId
+  return runtimeSnapshot.workTreeState.nodes[trimmed] ? trimmed : null
+}
+
+function formatMatePermissionNodeLabel(
+  resolvedNodeId: string | null,
+  rawNodeId: string,
+  runtimeSnapshot: PepaPicoRuntimeSnapshot,
+): string {
+  if (!resolvedNodeId) return rawNodeId || 'unknown-node'
+  if (resolvedNodeId === runtimeSnapshot.workTreeState.rootNodeId) return 'root'
+  const node = runtimeSnapshot.workTreeState.nodes[resolvedNodeId]
+  return node?.name || resolvedNodeId
+}
+
+function isSnapshotNodeSelfOrDescendantOf(
+  runtimeSnapshot: PepaPicoRuntimeSnapshot,
+  targetNodeId: string,
+  ancestorNodeId: string,
+): boolean {
+  if (!targetNodeId || !ancestorNodeId) return false
+  if (targetNodeId === ancestorNodeId) return true
+  let current = runtimeSnapshot.workTreeState.nodes[targetNodeId]
+  while (current?.parentId) {
+    if (current.parentId === ancestorNodeId) return true
+    current = runtimeSnapshot.workTreeState.nodes[current.parentId]
+  }
+  return false
+}
+
+function handleMateAction(payload: { action: 'remove-binding'; userId?: string; email?: string }): { message: string } {
+  if (payload.action !== 'remove-binding') throw new Error(`未知 Mate 动作: ${payload.action}`)
+  const runtimeSnapshot = getSnapshot()
+  if (!runtimeSnapshot.accountAuthorized) {
+    throw new Error(runtimeSnapshot.accountAuthorizationReason ?? '当前账号尚未绑定项目权限')
+  }
+  if (!runtimeSnapshot.permissionNodeId || !runtimeSnapshot.allowedInterventions.includes('node-authorize')) {
+    throw new Error('当前账号没有成员管理权限')
+  }
+
+  const workspace = new PepacooWorkspace(runtimeSnapshot.projectPath)
+  const config = workspace.getProjectAuthorizationConfig()
+  const normalizedEmail = typeof payload.email === 'string' ? payload.email.trim().toLowerCase() : ''
+  const targetBinding = config.bindings.find((binding) => {
+    const bindingEmail = typeof binding.email === 'string' ? binding.email.trim().toLowerCase() : ''
+    return (payload.userId && binding.userId === payload.userId) || (!!normalizedEmail && bindingEmail === normalizedEmail)
+  })
+  if (!targetBinding) throw new Error('目标成员绑定不存在')
+  const targetEmail = typeof targetBinding.email === 'string' ? targetBinding.email.trim().toLowerCase() : ''
+  if ((targetBinding.userId && targetBinding.userId === runtimeSnapshot.accountId) || (normalizedEmail && targetEmail === normalizedEmail && targetEmail === authContext?.user?.email?.trim().toLowerCase())) {
+    throw new Error('不能在 Mate 中移除当前登录账号')
+  }
+
+  const targetPermissionNodeId = normalizeMatePermissionNodeId(targetBinding.permissionNodeId, runtimeSnapshot)
+  if (!targetPermissionNodeId || !isSnapshotNodeSelfOrDescendantOf(runtimeSnapshot, targetPermissionNodeId, runtimeSnapshot.permissionNodeId)) {
+    throw new Error('目标成员不在你的授权子树内')
+  }
+
+  const nextBindings = config.bindings.filter((binding) => {
+    const bindingEmail = typeof binding.email === 'string' ? binding.email.trim().toLowerCase() : ''
+    const sameUserId = payload.userId && binding.userId === payload.userId
+    const sameEmail = normalizedEmail && bindingEmail === normalizedEmail
+    return !(sameUserId || sameEmail)
+  })
+  workspace.saveProjectAuthorizationConfig({
+    ...config,
+    bindings: nextBindings,
+  })
+  const label = targetBinding.accountLabel || targetBinding.email || targetBinding.userId || '目标成员'
+  return { message: `已移除 ${label} 的项目绑定` }
+}
+
 function syncPepaRuntimeUserContext(): void {
+  ensureCurrentAccountProjectBinding()
   setPepaPicoRuntimeUserContext(authContext)
+}
+
+function ensureCurrentAccountProjectBinding(): void {
+  const user = authContext?.user
+  if (!user) return
+  const workspace = new PepacooWorkspace(resolve(currentProjectPath || process.cwd()))
+  const authorizationConfig = workspace.getProjectAuthorizationConfig()
+  if (authorizationConfig.bindings.length > 0) return
+  workspace.saveProjectAuthorizationConfig({
+    ...authorizationConfig,
+    bindings: [{
+      userId: user.id,
+      email: user.email,
+      accountLabel: user.displayName || user.email,
+      permissionNodeId: 'root',
+      allowedInterventions: [...DEFAULT_LOCAL_PROJECT_OWNER_INTERVENTIONS],
+      note: '首次在桌面端打开本地项目时自动绑定为本地项目拥有者',
+    }],
+  })
 }
 
 function getAuthStore(): UserAuthStore {
@@ -1299,6 +1846,13 @@ function handleAuthAction(payload: { action: string; [key: string]: unknown }): 
     syncPepaRuntimeUserContext()
     return getAccountState()
   }
+  if (payload.action === 'set-theme') {
+    if (!authContext?.user) throw new Error('当前没有登录账号')
+    store.setUserThemeColor(authContext.user.id, typeof payload.themeColor === 'string' ? payload.themeColor : undefined)
+    authContext = store.resolvePreferredContext()
+    syncPepaRuntimeUserContext()
+    return getAccountState()
+  }
   throw new Error(`Unknown auth action: ${payload.action}`)
 }
 
@@ -1316,6 +1870,7 @@ function sanitizeUser(user: AuthUser): UiAccountUser {
     id: user.id,
     email: user.email,
     displayName: user.displayName,
+    themeColor: user.themeColor || '#e94f97',
     role: user.role,
     status: user.status,
   }
@@ -1331,18 +1886,12 @@ function isElectronMainProcess(): boolean {
 }
 
 async function launchElectronProcess(args: string[]): Promise<void> {
-  const electronBin = resolve(process.cwd(), 'node_modules', '.bin', process.platform === 'win32' ? 'electron.cmd' : 'electron')
-  if (!existsSync(electronBin)) {
+  const commandSpec = getDesktopLaunchCommand(args)
+  if (!commandSpec) {
     throw new Error('Electron is not installed. Run npm install first.')
   }
 
-  const mainPath = fileURLToPath(import.meta.url)
-  const command = process.platform === 'win32' ? (process.env.ComSpec ?? 'cmd.exe') : electronBin
-  const commandArgs = process.platform === 'win32'
-    ? ['/d', '/s', '/c', electronBin, mainPath, ...args]
-    : [mainPath, ...args]
-
-  const child = spawn(command, commandArgs, {
+  const child = spawn(commandSpec.command, commandSpec.args, {
     cwd: process.cwd(),
     env: {
       ...process.env,
@@ -1358,6 +1907,156 @@ async function launchElectronProcess(args: string[]): Promise<void> {
       resolveChild()
     })
   })
+}
+
+async function spawnDetachedDesktopShell(projectPath: string): Promise<number | undefined> {
+  const commandSpec = getDesktopLaunchCommand(['--project', resolve(projectPath)])
+  if (!commandSpec) {
+    throw new Error('Electron is not installed. Run npm install first.')
+  }
+
+  if (process.platform === 'win32') {
+    return spawnDetachedDesktopShellWindows(commandSpec)
+  }
+
+  const child = spawn(commandSpec.command, commandSpec.args, {
+    cwd: process.cwd(),
+    detached: true,
+    env: {
+      ...process.env,
+      NODE_OPTIONS: withNodeOption(process.env.NODE_OPTIONS, '--experimental-strip-types'),
+    },
+    stdio: 'ignore',
+    windowsHide: false,
+  })
+  await new Promise<void>((resolveChild, rejectChild) => {
+    let settled = false
+    const settle = (callback: () => void): void => {
+      if (settled) return
+      settled = true
+      callback()
+    }
+    const timer = setTimeout(() => settle(resolveChild), 1000)
+    timer.unref?.()
+    child.once('error', (error) => {
+      clearTimeout(timer)
+      settle(() => rejectChild(error))
+    })
+    child.once('exit', (code, signal) => {
+      clearTimeout(timer)
+      settle(() => rejectChild(new Error(`新窗口进程过早退出: code=${code ?? 'null'} signal=${signal ?? 'null'}`)))
+    })
+  })
+  child.unref()
+  return child.pid
+}
+
+async function spawnDetachedDesktopShellWindows(commandSpec: { command: string; args: string[] }): Promise<number | undefined> {
+  const launcher = spawn(
+    'powershell.exe',
+    [
+      '-NoProfile',
+      '-NonInteractive',
+      '-ExecutionPolicy',
+      'Bypass',
+      '-Command',
+      buildPowerShellStartProcessCommand(commandSpec.command, commandSpec.args, process.cwd()),
+    ],
+    {
+      cwd: process.cwd(),
+      env: {
+        ...process.env,
+        NODE_OPTIONS: withNodeOption(process.env.NODE_OPTIONS, '--experimental-strip-types'),
+      },
+      stdio: ['ignore', 'pipe', 'pipe'],
+      windowsHide: true,
+    },
+  )
+
+  let stdout = ''
+  let stderr = ''
+  launcher.stdout?.on('data', (chunk) => {
+    stdout += String(chunk)
+  })
+  launcher.stderr?.on('data', (chunk) => {
+    stderr += String(chunk)
+  })
+
+  await new Promise<void>((resolveChild, rejectChild) => {
+    launcher.once('error', rejectChild)
+    launcher.once('exit', (code) => {
+      if ((code ?? 0) === 0) {
+        resolveChild()
+        return
+      }
+      rejectChild(new Error(stderr.trim() || `新窗口进程启动失败: code=${code ?? 'null'}`))
+    })
+  })
+
+  const pid = Number.parseInt(stdout.trim(), 10)
+  return Number.isInteger(pid) ? pid : undefined
+}
+
+function buildPowerShellStartProcessCommand(command: string, args: string[], workingDirectory: string): string {
+  const argList = args.map(toPowerShellStringLiteral).join(', ')
+  return [
+    `$process = Start-Process -FilePath ${toPowerShellStringLiteral(command)} -WorkingDirectory ${toPowerShellStringLiteral(workingDirectory)} -ArgumentList @(${argList}) -PassThru`,
+    '[Console]::Out.Write($process.Id)',
+  ].join('; ')
+}
+
+function toPowerShellStringLiteral(value: string): string {
+  return `'${value.replace(/'/g, "''")}'`
+}
+
+async function openPathInFileManager(targetPath: string): Promise<void> {
+  const resolvedPath = resolve(targetPath)
+  if (!existsSync(resolvedPath)) throw new Error(`路径不存在: ${resolvedPath}`)
+
+  if (process.platform === 'win32') {
+    const explorer = spawn('explorer.exe', [resolvedPath], {
+      detached: true,
+      stdio: 'ignore',
+      windowsHide: false,
+    })
+    explorer.unref()
+    return
+  }
+
+  const command = process.platform === 'darwin' ? 'open' : 'xdg-open'
+  await new Promise<void>((resolveChild, rejectChild) => {
+    const opener = spawn(command, [resolvedPath], {
+      detached: true,
+      stdio: 'ignore',
+    })
+    opener.once('error', rejectChild)
+    opener.once('spawn', () => {
+      opener.unref()
+      resolveChild()
+    })
+  })
+}
+
+function getDesktopLaunchCommand(args: string[]): { command: string; args: string[] } | null {
+  const mainPath = fileURLToPath(import.meta.url)
+  if (isElectronMainProcess()) {
+    return { command: process.execPath, args: [mainPath, ...args] }
+  }
+
+  const electronExecutable = getElectronExecutablePath()
+  if (electronExecutable) return { command: electronExecutable, args: [mainPath, ...args] }
+
+  return null
+}
+
+function getElectronExecutablePath(): string | null {
+  if (process.platform === 'win32') {
+    const electronExe = resolve(process.cwd(), 'node_modules', 'electron', 'dist', 'electron.exe')
+    if (existsSync(electronExe)) return electronExe
+  }
+
+  const electronBin = resolve(process.cwd(), 'node_modules', '.bin', process.platform === 'win32' ? 'electron.cmd' : 'electron')
+  return existsSync(electronBin) ? electronBin : null
 }
 
 function withNodeOption(current: string | undefined, option: string): string {
@@ -1414,6 +2113,10 @@ function isTextPayload(value: unknown): value is { text: string } {
   return typeof value === 'object' && value !== null && typeof (value as { text?: unknown }).text === 'string'
 }
 
+function isPathPayload(value: unknown): value is { path: string } {
+  return typeof value === 'object' && value !== null && typeof (value as { path?: unknown }).path === 'string'
+}
+
 function isSubmitPayload(value: unknown): value is { text: string; forkTurnId?: string } {
   if (!isTextPayload(value)) return false
   const forkTurnId = (value as { forkTurnId?: unknown }).forkTurnId
@@ -1427,7 +2130,17 @@ function isLinePayload(value: unknown): value is { line: string } {
 function isConfigPayload(value: unknown): value is { kind: UiConfigKind; text: string } {
   if (typeof value !== 'object' || value === null) return false
   const payload = value as { kind?: unknown; text?: unknown }
-  return (payload.kind === 'providers' || payload.kind === 'models' || payload.kind === 'appearance') && typeof payload.text === 'string'
+  return (payload.kind === 'providers' || payload.kind === 'models' || payload.kind === 'appearance' || payload.kind === 'project-theme') && typeof payload.text === 'string'
+}
+
+function isPresetActionPayload(value: unknown): value is UiPresetActionPayload {
+  if (typeof value !== 'object' || value === null) return false
+  const payload = value as Partial<UiPresetActionPayload>
+  return (payload.kind === 'providers' || payload.kind === 'models')
+    && (payload.action === 'save-current' || payload.action === 'apply')
+    && typeof payload.presetName === 'string'
+    && payload.presetName.trim().length > 0
+    && (payload.description === undefined || typeof payload.description === 'string')
 }
 
 function isAttachmentPayload(value: unknown): value is { paths: string[] } {
@@ -1469,10 +2182,123 @@ function isProjectFilesPayload(value: unknown): value is UiProjectFilesPayload {
   return typeof payload.providersText === 'string'
     && typeof payload.modelsText === 'string'
     && typeof payload.appearanceText === 'string'
+    && (payload.projectThemeText === undefined || typeof payload.projectThemeText === 'string')
 }
 
 function isAuthPayload(value: unknown): value is { action: string; [key: string]: unknown } {
   return typeof value === 'object' && value !== null && typeof (value as { action?: unknown }).action === 'string'
+}
+
+function isNodeAuthorizationPayload(value: unknown): value is {
+  action: 'describe' | 'apply-code' | 'generate-code' | 'refresh-codes'
+  nodeId: string
+  code?: string
+  allowedInterventions?: SupervisorCapability[]
+} {
+  if (typeof value !== 'object' || value === null) return false
+  const payload = value as { action?: unknown; nodeId?: unknown; code?: unknown; allowedInterventions?: unknown }
+  const allowedCapabilities = new Set<SupervisorCapability>(['view', 'pause', 'resume', 'revise-goal', 'update-grant', 'recycle', 'user-authorize', 'node-authorize', 'approve'])
+  if (!['describe', 'apply-code', 'generate-code', 'refresh-codes'].includes(String(payload.action ?? ''))) return false
+  if (typeof payload.nodeId !== 'string') return false
+  if (payload.code !== undefined && typeof payload.code !== 'string') return false
+  if (payload.allowedInterventions !== undefined) {
+    if (!Array.isArray(payload.allowedInterventions)) return false
+    if (!payload.allowedInterventions.every((entry) => typeof entry === 'string' && allowedCapabilities.has(entry as SupervisorCapability))) return false
+  }
+  return true
+}
+
+function isNodeEditorPayload(value: unknown): value is {
+  action: 'describe-node' | 'describe-create-child' | 'apply-node' | 'create-child' | 'add-work-area' | 'portal-handshake-start' | 'portal-handshake-response' | 'portal-handshake-verify'
+  nodeId: string
+  name?: string
+  goal?: string
+  modelId?: string
+  agentName?: string
+  workAreaId?: string
+  workAreaIds?: string[]
+  workAreaPath?: string
+  capabilities?: Capability[]
+  allowBash?: boolean
+  allowFileWrite?: boolean
+  allowWebFetch?: boolean
+  canCreateChild?: boolean
+  approvalPolicy?: 'inherit' | 'parent-agent' | 'human'
+  portalEnabled?: boolean
+  portalIp?: string
+  portalPort?: number | null
+  portalHandshakeId?: string
+  portalHandshakeMinutes?: number
+  portalHandshakeLinkId?: string
+  portalHandshakeChallenge?: string
+  portalHandshakeResponse?: string
+  portalSharedSecret?: string
+  portalAuthorizationCode?: string
+  portalMailboxSize?: number
+  portalLocalRole?: 'parent' | 'child' | 'parallel'
+} {
+  if (typeof value !== 'object' || value === null) return false
+  const payload = value as Record<string, unknown>
+  const allowedActions = new Set(['describe-node', 'describe-create-child', 'apply-node', 'create-child', 'add-work-area', 'portal-handshake-start', 'portal-handshake-response', 'portal-handshake-verify'])
+  if (!allowedActions.has(String(payload.action ?? ''))) return false
+  if (typeof payload.nodeId !== 'string') return false
+  if (payload.name !== undefined && typeof payload.name !== 'string') return false
+  if (payload.goal !== undefined && typeof payload.goal !== 'string') return false
+  if (payload.modelId !== undefined && typeof payload.modelId !== 'string') return false
+  if (payload.agentName !== undefined && typeof payload.agentName !== 'string') return false
+  if (payload.workAreaId !== undefined && typeof payload.workAreaId !== 'string') return false
+  if (payload.workAreaIds !== undefined && (!Array.isArray(payload.workAreaIds) || !payload.workAreaIds.every((entry) => typeof entry === 'string'))) return false
+  if (payload.workAreaPath !== undefined && typeof payload.workAreaPath !== 'string') return false
+  if (payload.capabilities !== undefined && (!Array.isArray(payload.capabilities) || !payload.capabilities.every((entry) => typeof entry === 'string'))) return false
+  if (payload.allowBash !== undefined && typeof payload.allowBash !== 'boolean') return false
+  if (payload.allowFileWrite !== undefined && typeof payload.allowFileWrite !== 'boolean') return false
+  if (payload.allowWebFetch !== undefined && typeof payload.allowWebFetch !== 'boolean') return false
+  if (payload.canCreateChild !== undefined && typeof payload.canCreateChild !== 'boolean') return false
+  if (payload.approvalPolicy !== undefined && !['inherit', 'parent-agent', 'human'].includes(String(payload.approvalPolicy))) return false
+  if (payload.portalEnabled !== undefined && typeof payload.portalEnabled !== 'boolean') return false
+  if (payload.portalIp !== undefined && typeof payload.portalIp !== 'string') return false
+  if (payload.portalHandshakeMinutes !== undefined && typeof payload.portalHandshakeMinutes !== 'number') return false
+  if (payload.portalHandshakeLinkId !== undefined && typeof payload.portalHandshakeLinkId !== 'string') return false
+  if (payload.portalHandshakeChallenge !== undefined && typeof payload.portalHandshakeChallenge !== 'string') return false
+  if (payload.portalHandshakeResponse !== undefined && typeof payload.portalHandshakeResponse !== 'string') return false
+  if (payload.portalSharedSecret !== undefined && typeof payload.portalSharedSecret !== 'string') return false
+  if (payload.portalPort !== undefined && payload.portalPort !== null && typeof payload.portalPort !== 'number') return false
+  if (payload.portalHandshakeId !== undefined && typeof payload.portalHandshakeId !== 'string') return false
+  if (payload.portalAuthorizationCode !== undefined && typeof payload.portalAuthorizationCode !== 'string') return false
+  if (payload.portalMailboxSize !== undefined && typeof payload.portalMailboxSize !== 'number') return false
+  if (payload.portalLocalRole !== undefined && !['parent', 'child', 'parallel'].includes(String(payload.portalLocalRole))) return false
+  return true
+}
+
+function isMateActionPayload(value: unknown): value is {
+  action: 'remove-binding'
+  userId?: string
+  email?: string
+} {
+  if (typeof value !== 'object' || value === null) return false
+  const payload = value as Record<string, unknown>
+  if (payload.action !== 'remove-binding') return false
+  if (payload.userId !== undefined && typeof payload.userId !== 'string') return false
+  if (payload.email !== undefined && typeof payload.email !== 'string') return false
+  return typeof payload.userId === 'string' || typeof payload.email === 'string'
+}
+
+function isKnowledgeActionPayload(value: unknown): value is {
+  action: 'save-node-alignment' | 'save-root-graph' | 'sync-graph-from-tree'
+  nodeId?: string
+  alignment?: WorkNodeAlignmentContract | null
+  graph?: KnowledgeGraphSnapshot | null
+  scenario?: string
+} {
+  if (typeof value !== 'object' || value === null) return false
+  const payload = value as Record<string, unknown>
+  if (!['save-node-alignment', 'save-root-graph', 'sync-graph-from-tree'].includes(String(payload.action ?? ''))) return false
+  if (payload.nodeId !== undefined && typeof payload.nodeId !== 'string') return false
+  if (payload.scenario !== undefined && typeof payload.scenario !== 'string') return false
+  if (payload.alignment !== undefined && payload.alignment !== null && typeof payload.alignment !== 'object') return false
+  if (payload.graph !== undefined && payload.graph !== null && typeof payload.graph !== 'object') return false
+  if (payload.action === 'save-node-alignment') return typeof payload.nodeId === 'string'
+  return true
 }
 
 function isModePayload(value: unknown): value is { mode: PepaChatMode } {

@@ -34,9 +34,10 @@
         <div id="projectMenu" class="menu-popover" hidden>
           <button id="newProject" type="button">新建本地项目</button>
           <button id="openProject" type="button">打开本地项目</button>
+          <button id="openProjectWindow" type="button">新窗口打开项目</button>
           <button id="saveProject" type="button">保存项目</button>
           <button id="saveProjectAs" type="button">项目另存为</button>
-          <button id="joinExternalProject" type="button">加入外部项目</button>
+          <button id="joinExternalProject" type="button">项目协作</button>
           <button id="refreshState" type="button">刷新状态</button>
         </div>
         <div id="viewMenu" class="menu-popover" hidden>
@@ -101,18 +102,351 @@
               <div class="segmented compact worktree-view-toggle" id="worktreeViewToggle" aria-label="WorkTree view">
                 <button type="button" data-worktree-view="explorer">Nodes</button>
                 <button type="button" data-worktree-view="graph">Tree</button>
+                <button type="button" data-worktree-view="mate">Mate</button>
+                <button type="button" data-worktree-view="knowledge">KG</button>
               </div>
             </div>
             <div id="worktreeList" class="worktree-list"></div>
-            <div id="worktreeDetail" class="worktree-detail">悬停树节点可查看详情</div>
+            <div id="worktreeDetail" class="worktree-detail">悬停树节点可查看节点权限</div>
           </section>
 
           <section class="navigator-section permission-section">
-            <div class="section-title">自身权限</div>
+            <div class="section-title">用户对该节点的权限</div>
             <div class="permission-node" id="permissionNode">-</div>
             <div class="chip-row" id="permissionChips"></div>
             <div class="permission-meta" id="permissionMeta">-</div>
           </section>
+      <div id="authorizationModal" class="modal-backdrop" hidden>
+        <section class="settings-panel authorization-panel" role="dialog" aria-modal="true" aria-label="Node authorization">
+          <header class="settings-header">
+            <div>
+              <div class="settings-title">用户授权码</div>
+              <div class="settings-subtitle" id="authorizationSubtitle">为当前节点生成或应用用户授权码</div>
+            </div>
+            <button class="icon-button" id="closeAuthorizationModal" type="button" aria-label="Close">×</button>
+          </header>
+          <div class="authorization-body">
+            <section class="settings-card authorization-summary-card">
+              <div class="pane-title" id="authorizationNodeTitle">用户授权码</div>
+              <div id="authorizationSummary" class="account-summary"></div>
+            </section>
+
+            <section class="settings-card authorization-redeem-card">
+              <div class="pane-header">
+                <div>
+                  <div class="pane-title">输入用户授权码</div>
+                  <div class="pane-hint">授权成功后会把当前账号对子树的绑定写入当前项目，后续自动记住。</div>
+                </div>
+                <button class="send-button small" id="applyAuthorizationCode" type="button">应用授权码</button>
+              </div>
+              <textarea id="authorizationCodeInput" class="json-editor authorization-code-box" spellcheck="false" placeholder="把 root 或授权者发给你的授权码粘贴到这里"></textarea>
+            </section>
+
+            <section class="settings-card authorization-generate-card">
+              <div class="pane-header">
+                <div>
+                  <div class="pane-title">生成用户授权码</div>
+                  <div class="pane-hint" id="authorizationVersionLabel">Code version</div>
+                </div>
+                <div class="authorization-actions">
+                  <button class="ghost-button small" id="refreshAuthorizationCodes" type="button">刷新授权码</button>
+                  <button class="send-button small" id="generateAuthorizationCode" type="button">生成授权码</button>
+                </div>
+              </div>
+              <div id="authorizationInterventionList" class="authorization-intervention-list"></div>
+              <div class="pane-hint">勾选要写入用户授权码的用户权限。授权范围会自动继承到该节点的全部子节点。</div>
+              <textarea id="generatedAuthorizationCode" class="json-editor authorization-code-box" spellcheck="false" readonly placeholder="生成的授权码会显示在这里"></textarea>
+            </section>
+          </div>
+        </section>
+      </div>
+
+      <div id="childNodeModal" class="modal-backdrop" hidden>
+        <section class="settings-panel node-editor-panel" role="dialog" aria-modal="true" aria-label="Create child node">
+          <header class="settings-header">
+            <div>
+              <div class="settings-title">新增子节点</div>
+              <div class="settings-subtitle" id="childNodeSubtitle">在当前节点下创建新的工作节点与 authority agent</div>
+            </div>
+            <button class="icon-button" id="closeChildNodeModal" type="button" aria-label="Close">×</button>
+          </header>
+          <div class="node-editor-body">
+            <section class="settings-card">
+              <div class="pane-title">基础信息</div>
+              <div class="node-editor-grid">
+                <label>
+                  <span>节点名称</span>
+                  <input id="childNodeName" type="text" placeholder="例如 project-explorer" />
+                </label>
+                <label>
+                  <span>Agent 名称</span>
+                  <input id="childAgentName" type="text" placeholder="留空则自动生成" />
+                </label>
+                <label>
+                  <span>模型</span>
+                  <select id="childModelSelect"></select>
+                </label>
+              </div>
+              <div class="node-editor-stack">
+                <span>初始工作区</span>
+                <div id="childWorkAreaList" class="authorization-intervention-list"></div>
+                <div class="pane-hint">创建子节点时可从当前可继承的目录里选择一个或多个工作区。</div>
+              </div>
+              <label class="node-editor-stack">
+                <span>目标</span>
+                <textarea id="childNodeGoal" class="json-editor node-editor-textarea" spellcheck="false" placeholder="描述这个子节点要负责的目标"></textarea>
+              </label>
+            </section>
+            <section class="settings-card">
+              <div class="node-editor-section-header">
+                <div class="pane-title">Portal</div>
+                <label class="portal-enable-toggle"><input id="childPortalEnabled" type="checkbox" /> <span>创建为 Portal 节点</span></label>
+              </div>
+              <div class="pane-hint">Portal 节点用于跨 WorkTree 对接。启用后，该节点 agent 默认不直接修改本地文件，只负责总结、跟进与解答远端报告。</div>
+              <div id="childPortalFields" class="portal-fields">
+                <div class="node-editor-grid">
+                  <label><span>对端 IP / Host</span><input id="childPortalIp" type="text" placeholder="例如 127.0.0.1" /></label>
+                  <label><span>对端端口</span><input id="childPortalPort" type="number" min="1" max="65535" placeholder="42712" /></label>
+                  <label><span>本端地位</span><select id="childPortalLocalRole"><option value="parallel">parallel</option><option value="parent">parent</option><option value="child">child</option></select></label>
+                  <label><span>Mailbox 大小（条）</span><input id="childPortalMailboxSize" type="number" min="1" max="10000" placeholder="100" /></label>
+                </div>
+                <div class="pane-hint">真正的 Portal 信任建立当前仍走 CLI /portal handshake start|response|verify；这里不需要填写对端握手 ID。</div>
+                <div class="pane-hint">单位是消息条数。当前表示每个 mailbox 最多缓存多少条异步消息，不是字节数。</div>
+                <label class="node-editor-stack"><span>用户授权码</span><textarea id="childPortalAuthorizationCode" class="json-editor portal-code-box" spellcheck="false" placeholder="留空代表不给对端任何用户授权"></textarea></label>
+              </div>
+            </section>
+          </div>
+          <footer class="settings-footer">
+            <div class="settings-message" id="childNodeMessage">-</div>
+            <button class="send-button" id="submitChildNode" type="button">创建子节点</button>
+          </footer>
+        </section>
+      </div>
+
+      <div id="nodeEditorModal" class="modal-backdrop" hidden>
+        <section class="settings-panel node-editor-panel" role="dialog" aria-modal="true" aria-label="Edit node">
+          <header class="settings-header">
+            <div>
+              <div class="settings-title" id="nodeEditorTitle">修改节点</div>
+              <div class="settings-subtitle" id="nodeEditorSubtitle">修改节点目标、模型与节点代理权限</div>
+            </div>
+            <button class="icon-button" id="closeNodeEditorModal" type="button" aria-label="Close">×</button>
+          </header>
+          <div class="node-editor-body">
+            <section class="settings-card">
+              <div class="pane-title">基础配置</div>
+              <div class="node-editor-grid">
+                <label>
+                  <span>模型</span>
+                  <select id="nodeEditorModelSelect"></select>
+                </label>
+                <label>
+                  <span>审批策略</span>
+                  <select id="nodeApprovalPolicy">
+                    <option value="inherit">继承现状</option>
+                    <option value="parent-agent">父节点 Agent 审批</option>
+                    <option value="human">人工审批</option>
+                  </select>
+                </label>
+              </div>
+              <label class="node-editor-stack">
+                <span>节点目标</span>
+                <textarea id="nodeEditorGoal" class="json-editor node-editor-textarea" spellcheck="false" placeholder="修改节点目标"></textarea>
+              </label>
+            </section>
+
+            <section class="settings-card">
+              <div class="node-editor-section-header">
+                <div class="pane-title">节点授权</div>
+                <button class="ghost-button small" id="nodeAddWorkArea" type="button">添加本地目录</button>
+              </div>
+              <div class="pane-hint">配置节点工作区、节点能力，以及该节点 agent 可用的写文件 / 命令行权限。</div>
+              <div id="nodeEditorWorkAreas" class="authorization-intervention-list"></div>
+              <div id="nodeEditorCapabilities" class="authorization-intervention-list"></div>
+              <div class="node-editor-permission-grid">
+                <label class="authorization-toggle"><input id="nodeAllowBash" type="checkbox" /> <span>允许命令行</span></label>
+                <label class="authorization-toggle"><input id="nodeAllowFileWrite" type="checkbox" /> <span>允许文件写入</span></label>
+                <label class="authorization-toggle"><input id="nodeAllowWebFetch" type="checkbox" /> <span>允许联网获取</span></label>
+                <label class="authorization-toggle"><input id="nodeCanCreateChild" type="checkbox" /> <span>允许继续创建子节点</span></label>
+              </div>
+            </section>
+            <section class="settings-card">
+              <div class="node-editor-section-header">
+                <div>
+                  <div class="pane-title">Portal 属性</div>
+                  <div class="pane-hint" id="nodePortalStatus">未启用 Portal</div>
+                </div>
+                <label class="portal-enable-toggle"><input id="nodePortalEnabled" type="checkbox" /> <span>启用 Portal</span></label>
+              </div>
+              <div id="nodePortalFields" class="portal-fields">
+                <div class="node-editor-grid">
+                  <label><span>对端 IP / Host</span><input id="nodePortalIp" type="text" placeholder="例如 127.0.0.1" /></label>
+                  <label><span>对端端口</span><input id="nodePortalPort" type="number" min="1" max="65535" placeholder="42712" /></label>
+                  <label><span>本端地位</span><select id="nodePortalLocalRole"><option value="parallel">parallel</option><option value="parent">parent</option><option value="child">child</option></select></label>
+                  <label><span>Mailbox 大小（条）</span><input id="nodePortalMailboxSize" type="number" min="1" max="10000" placeholder="100" /></label>
+                </div>
+                <div class="pane-hint">真正的 Portal 信任建立当前仍走 CLI /portal handshake start|response|verify；这里不需要填写对端握手 ID。</div>
+                <div class="pane-hint">单位是消息条数。当前表示每个 mailbox 最多缓存多少条异步消息，不是字节数。</div>
+                <label class="node-editor-stack"><span>用户授权码</span><textarea id="nodePortalAuthorizationCode" class="json-editor portal-code-box" spellcheck="false" placeholder="留空代表不给对端任何用户授权"></textarea></label>
+                <section class="portal-handshake-panel">
+                  <div class="node-editor-section-header">
+                    <div>
+                      <div class="pane-title">Portal 信任握手</div>
+                      <div class="pane-hint" id="nodePortalHandshakeStatus">保存 Portal 配置后，可在这里启动、生成和校验握手。</div>
+                    </div>
+                    <button class="ghost-button small" id="startNodePortalHandshake" type="button">启动握手</button>
+                  </div>
+                  <div class="node-editor-grid portal-handshake-grid">
+                    <label><span>本端 Link ID</span><input id="nodePortalLinkId" type="text" readonly placeholder="保存 Portal 后生成" /></label>
+                    <label><span>对端 Link ID</span><input id="nodePortalPeerLinkId" type="text" placeholder="粘贴对端发来的 linkId" /></label>
+                    <label><span>有效期（分钟）</span><input id="nodePortalHandshakeMinutes" type="number" min="1" max="1440" value="10" /></label>
+                  </div>
+                  <label class="node-editor-stack"><span>Challenge</span><textarea id="nodePortalHandshakeChallenge" class="json-editor portal-code-box" spellcheck="false" placeholder="启动握手后会显示本端 challenge，或粘贴对端发来的 challenge"></textarea></label>
+                  <label class="node-editor-stack"><span>共享口令</span><input id="nodePortalSharedSecret" type="password" placeholder="response / verify 使用同一口令" /></label>
+                  <div class="authorization-actions">
+                    <button class="ghost-button small" id="generateNodePortalResponse" type="button">生成 Response</button>
+                    <button class="ghost-button small" id="verifyNodePortalHandshake" type="button">校验并激活</button>
+                  </div>
+                  <label class="node-editor-stack"><span>Response</span><textarea id="nodePortalHandshakeResponse" class="json-editor portal-code-box" spellcheck="false" placeholder="这里会显示生成的 response，或粘贴对端发回的 response"></textarea></label>
+                </section>
+              </div>
+            </section>
+          </div>
+          <footer class="settings-footer">
+            <div class="settings-message" id="nodeEditorMessage">-</div>
+            <button class="send-button" id="submitNodeEditor" type="button">保存修改</button>
+          </footer>
+        </section>
+      </div>
+
+      <div id="knowledgeGraphModal" class="modal-backdrop" hidden>
+        <section class="settings-panel node-editor-panel" role="dialog" aria-modal="true" aria-label="Knowledge graph editor">
+          <header class="settings-header">
+            <div>
+              <div class="settings-title" id="knowledgeGraphTitle">Knowledge Graph</div>
+              <div class="settings-subtitle" id="knowledgeGraphSubtitle">编辑 root 图谱或节点对齐</div>
+            </div>
+            <button class="icon-button" id="closeKnowledgeGraphModal" type="button" aria-label="Close">×</button>
+          </header>
+          <div class="node-editor-body">
+            <section class="settings-card">
+              <div class="pane-title">概要</div>
+              <div id="knowledgeGraphSummary" class="kg-editor-summary"></div>
+            </section>
+            <section class="settings-card">
+              <div class="pane-header">
+                <div>
+                  <div class="pane-title">JSON</div>
+                  <div class="pane-hint">支持 root knowledgeGraph、节点 alignmentContract 和完整 KG 只读查看。</div>
+                </div>
+                <button class="ghost-button small" id="syncKnowledgeGraph" type="button">从树同步</button>
+              </div>
+              <textarea id="knowledgeGraphEditor" class="json-editor node-editor-textarea" spellcheck="false" placeholder="knowledge graph json"></textarea>
+            </section>
+          </div>
+          <footer class="settings-footer">
+            <div class="settings-message" id="knowledgeGraphMessage">-</div>
+            <button class="send-button" id="submitKnowledgeGraph" type="button">保存</button>
+          </footer>
+        </section>
+      </div>
+
+      <div id="collaborationModal" class="modal-backdrop" hidden>
+        <section class="settings-panel collaboration-panel" role="dialog" aria-modal="true" aria-label="Project collaboration">
+          <header class="settings-header">
+            <div>
+              <div class="settings-title">项目协作</div>
+              <div class="settings-subtitle" id="collaborationSubtitle">把当前本地项目切到多人协作，或加入他人的协作入口</div>
+            </div>
+            <button class="icon-button" id="closeCollaborationModal" type="button" aria-label="Close">×</button>
+          </header>
+          <div class="collaboration-body">
+            <section class="settings-card">
+              <div class="node-editor-section-header">
+                <div class="pane-title">1. 启用当前项目的局域网协作</div>
+                <button class="ghost-button small" id="runCollaborationStatus" type="button">查看当前状态</button>
+              </div>
+              <div class="collaboration-grid">
+                <label>
+                  <span>监听端口</span>
+                  <input id="collaborationHostPort" type="text" placeholder="留空使用默认端口" />
+                </label>
+                <label>
+                  <span>监听地址</span>
+                  <input id="collaborationHostListen" type="text" placeholder="例如 0.0.0.0 或 127.0.0.1" />
+                </label>
+              </div>
+              <div class="collaboration-note">当前实现支持 invite-only 的局域网/私网协作控制面。若要公网访问，需要你自己做端口映射、反向代理或 VPN/Tailscale。</div>
+              <div class="authorization-actions">
+                <button class="send-button small" id="submitCollaborationHost" type="button">启动协作 Host</button>
+              </div>
+            </section>
+
+            <section class="settings-card">
+              <div class="pane-title">2. 导出某个节点给外部协作者</div>
+              <div class="collaboration-grid">
+                <label>
+                  <span>节点 ID</span>
+                  <input id="collaborationMapNodeId" type="text" placeholder="默认取当前选中/聚焦节点" />
+                </label>
+                <label>
+                  <span>映射模式</span>
+                  <select id="collaborationMapMode">
+                    <option value="whitelist">whitelist</option>
+                    <option value="blacklist">blacklist</option>
+                  </select>
+                </label>
+              </div>
+              <label class="node-editor-stack">
+                <span>导出权限</span>
+                <input id="collaborationMapPermissions" type="text" placeholder="例如 view read summarize delegate" />
+              </label>
+              <div class="authorization-actions">
+                <button class="send-button small" id="submitCollaborationMap" type="button">映射节点</button>
+              </div>
+            </section>
+
+            <section class="settings-card">
+              <div class="pane-title">3. 签发邀请给协作者</div>
+              <div class="collaboration-grid">
+                <label>
+                  <span>邀请标签</span>
+                  <input id="collaborationInviteLabel" type="text" placeholder="例如 teammate" />
+                </label>
+                <label>
+                  <span>角色</span>
+                  <select id="collaborationInviteRole">
+                    <option value="viewer">viewer</option>
+                    <option value="operator">operator</option>
+                  </select>
+                </label>
+                <label>
+                  <span>有效时长（小时）</span>
+                  <input id="collaborationInviteHours" type="number" min="1" step="1" placeholder="24" />
+                </label>
+              </div>
+              <div class="authorization-actions">
+                <button class="send-button small" id="submitCollaborationInvite" type="button">生成邀请</button>
+              </div>
+            </section>
+
+            <section class="settings-card">
+              <div class="pane-title">4. 加入他人的协作项目</div>
+              <label class="node-editor-stack">
+                <span>协作入口 / 邀请 Capsule / Join 目标</span>
+                <input id="collaborationJoinTarget" type="text" placeholder="例如 127.0.0.1:42712 或 pico-lan:..." />
+              </label>
+              <div class="collaboration-note">/join 当前进入的是协作入口预览；Portal Node 仍主要用于异步跨树协作，不等于实时多人编辑。</div>
+              <div class="authorization-actions">
+                <button class="send-button small" id="submitCollaborationJoin" type="button">加入项目</button>
+              </div>
+            </section>
+          </div>
+          <footer class="settings-footer">
+            <div class="settings-message" id="collaborationMessage">-</div>
+          </footer>
+        </section>
+      </div>
         </aside>
 
         <div id="sidebarResizer" class="split-resizer vertical" role="separator" aria-orientation="vertical" aria-label="调整侧边栏宽度"></div>
@@ -180,6 +514,8 @@
       </div>
     </div>
 
+    <div id="hoverTooltip" class="hover-tooltip" hidden></div>
+
     <div id="contextMenu" class="context-menu" hidden>
       <button type="button" data-action="copy">Copy</button>
       <button type="button" data-action="quote">Quote</button>
@@ -203,26 +539,54 @@
             <button type="button" data-settings-tab="appearance">Appearance</button>
           </nav>
 
-          <section class="settings-pane active" data-settings-pane="providers">
+          <section class="settings-pane settings-config-pane active" data-settings-pane="providers">
             <div class="pane-header">
               <div>
                 <div class="pane-title">Providers</div>
-                <div class="pane-hint">当前项目 .pepapico/providers.json</div>
+                <div class="pane-hint">当前项目 .pepapico/providers.json，可直接保存到库存或应用库存预设</div>
               </div>
               <button class="send-button small" id="saveProviders" type="button">Save</button>
             </div>
-            <textarea id="providersEditor" class="json-editor" spellcheck="false"></textarea>
+            <div class="settings-preset-toolbar">
+              <select id="providersPresetSelect" aria-label="Provider preset inventory"></select>
+              <input id="providersPresetName" class="settings-preset-input" type="text" placeholder="库存预设名" />
+              <input id="providersPresetDescription" class="settings-preset-input wide" type="text" placeholder="预设说明，可留空" />
+              <button class="send-button small secondary" id="saveProvidersPreset" type="button">保存当前到库存</button>
+              <button class="send-button small secondary" id="applyProvidersPreset" type="button">应用库存预设</button>
+            </div>
+            <div class="settings-json-layout">
+              <textarea id="providersEditor" class="json-editor" spellcheck="false"></textarea>
+              <aside class="settings-inventory-card">
+                <div class="pane-title">库存预设 JSON</div>
+                <div id="providersPresetMeta" class="inventory-meta"></div>
+                <textarea id="providersPresetViewer" class="json-editor inventory-viewer" spellcheck="false" readonly></textarea>
+              </aside>
+            </div>
           </section>
 
-          <section class="settings-pane" data-settings-pane="models">
+          <section class="settings-pane settings-config-pane" data-settings-pane="models">
             <div class="pane-header">
               <div>
                 <div class="pane-title">Models</div>
-                <div class="pane-hint">当前项目 .pepapico/models.json</div>
+                <div class="pane-hint">当前项目 .pepapico/models.json，可直接保存到库存或应用库存预设</div>
               </div>
               <button class="send-button small" id="saveModels" type="button">Save</button>
             </div>
-            <textarea id="modelsEditor" class="json-editor" spellcheck="false"></textarea>
+            <div class="settings-preset-toolbar">
+              <select id="modelsPresetSelect" aria-label="Model preset inventory"></select>
+              <input id="modelsPresetName" class="settings-preset-input" type="text" placeholder="库存预设名" />
+              <input id="modelsPresetDescription" class="settings-preset-input wide" type="text" placeholder="预设说明，可留空" />
+              <button class="send-button small secondary" id="saveModelsPreset" type="button">保存当前到库存</button>
+              <button class="send-button small secondary" id="applyModelsPreset" type="button">应用库存预设</button>
+            </div>
+            <div class="settings-json-layout">
+              <textarea id="modelsEditor" class="json-editor" spellcheck="false"></textarea>
+              <aside class="settings-inventory-card">
+                <div class="pane-title">库存预设 JSON</div>
+                <div id="modelsPresetMeta" class="inventory-meta"></div>
+                <textarea id="modelsPresetViewer" class="json-editor inventory-viewer" spellcheck="false" readonly></textarea>
+              </aside>
+            </div>
           </section>
 
           <section class="settings-pane" data-settings-pane="account">
@@ -257,7 +621,7 @@
             <div class="pane-header">
               <div>
                 <div class="pane-title">Appearance</div>
-                <div class="pane-hint">当前项目 .pepapico/appearance.json</div>
+                <div class="pane-hint">全局外观 + 当前项目 .pepapico/project-theme.json + 当前账号身份色</div>
               </div>
               <button class="send-button small" id="saveAppearance" type="button">Save</button>
             </div>
@@ -271,6 +635,18 @@
                 </label>
                 <label>主题色
                   <input id="accentColor" type="color" value="#e94f97">
+                </label>
+                <label class="appearance-toggle">项目覆盖
+                  <span class="appearance-toggle-row">
+                    <input id="projectThemeEnabled" type="checkbox">
+                    <span>使用项目主题色</span>
+                  </span>
+                </label>
+                <label>项目主题色
+                  <input id="projectThemeAccent" type="color" value="#3d8bfd">
+                </label>
+                <label>账户主题色
+                  <input id="accountThemeColor" type="color" value="#457b9d">
                 </label>
                 <label>界面字体
                   <input id="uiFont" type="text" placeholder="Inter, Segoe UI, sans-serif">

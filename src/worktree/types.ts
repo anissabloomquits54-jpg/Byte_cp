@@ -94,6 +94,113 @@ export interface ReportingDuty {
   nextReportAt?: string
 }
 
+export type AlignmentSeverity = 'info' | 'watch' | 'risk' | 'blocker'
+
+export type AlignmentCadence = 'manual' | 'event' | 'daily' | 'weekly'
+
+export interface WorkNodeAttentionPoint {
+  id: string
+  title: string
+  severity: AlignmentSeverity
+  summary?: string
+  triggers?: string[]
+  requiredActions?: string[]
+  relatedNodeIds?: string[]
+  relatedAreaIds?: string[]
+  evidenceRefs?: EvidenceRef[]
+  metadata?: Record<string, unknown>
+}
+
+export interface WorkNodeTaskContract {
+  summary: string
+  deliverables: string[]
+  upstreamInputs: string[]
+  downstreamConsumers: string[]
+  definitionOfDone?: string[]
+  relatedGraphNodeIds?: string[]
+  metadata?: Record<string, unknown>
+}
+
+export interface WorkNodeAlignmentCheckpoint {
+  id: string
+  title: string
+  cadence: AlignmentCadence
+  producerNodeId: string
+  consumerNodeIds: string[]
+  requiredArtifacts?: string[]
+  blockedByAttentionIds?: string[]
+  metadata?: Record<string, unknown>
+}
+
+export interface WorkNodeAlignmentContract {
+  version: string
+  scenario: string
+  nodeId?: string
+  objective: string
+  task: WorkNodeTaskContract
+  attentionPoints: WorkNodeAttentionPoint[]
+  checkpoints: WorkNodeAlignmentCheckpoint[]
+  updatedAt: string
+  metadata?: Record<string, unknown>
+}
+
+export type KnowledgeGraphNodeKind =
+  | 'objective'
+  | 'source'
+  | 'decision'
+  | 'constraint'
+  | 'risk'
+  | 'attention'
+  | 'task'
+  | 'owner'
+  | 'delivery'
+  | 'metric'
+
+export type KnowledgeGraphEdgeKind =
+  | 'depends-on'
+  | 'derived-from'
+  | 'evidenced-by'
+  | 'assigned-to'
+  | 'blocks'
+  | 'feeds'
+  | 'delivers-to'
+  | 'measures'
+  | 'mitigates'
+  | 'supersedes'
+  | 'belongs-to'
+
+export interface KnowledgeGraphNode {
+  id: string
+  kind: KnowledgeGraphNodeKind
+  title: string
+  summary?: string
+  status?: WorkProgressStatus | 'draft' | 'archived'
+  sourceNodeId?: string
+  sourceAreaId?: string
+  evidenceRefs?: EvidenceRef[]
+  tags?: string[]
+  metadata?: Record<string, unknown>
+}
+
+export interface KnowledgeGraphEdge {
+  id: string
+  kind: KnowledgeGraphEdgeKind
+  fromId: string
+  toId: string
+  summary?: string
+  weight?: number
+  metadata?: Record<string, unknown>
+}
+
+export interface KnowledgeGraphSnapshot {
+  version: string
+  scenario: string
+  nodes: KnowledgeGraphNode[]
+  edges: KnowledgeGraphEdge[]
+  updatedAt: string
+  metadata?: Record<string, unknown>
+}
+
 export interface WorkArea {
   id: string
   name: string
@@ -131,6 +238,8 @@ export type SupervisorCapability =
   | 'revise-goal'
   | 'update-grant'
   | 'recycle'
+  | 'user-authorize'
+  | 'node-authorize'
   | 'approve'
 
 export interface SupervisorBinding {
@@ -198,8 +307,22 @@ export interface WorkReport {
 
 export type PortalVisibility = 'black-box' | 'mapped-subtree'
 export type PortalLinkStatus = 'pending-handshake' | 'active' | 'paused' | 'offline' | 'revoked'
+export type PortalNodeRole = 'parent' | 'child' | 'parallel'
 export type PortalHandshakeStatus = 'pending' | 'verified' | 'rejected' | 'expired'
 export type PortalHandshakeAlgorithm = 'sha256-shared-secret-v1'
+
+export interface PortalNodeProperties {
+  enabled: boolean
+  ip?: string
+  port?: number
+  endpoint?: string
+  handshakeId: string
+  userAuthorizationCode?: string
+  mailboxSize: number
+  localRole: PortalNodeRole
+  linkId?: string
+  status?: PortalLinkStatus
+}
 
 export interface PortalHandshakeState {
   id: string
@@ -221,6 +344,10 @@ export interface PortalLink {
   remoteNodeId?: string
   endpoint?: string
   fingerprint?: string
+  handshakeId?: string
+  userAuthorizationCode?: string
+  mailboxSize?: number
+  localRole?: PortalNodeRole
   visibility: PortalVisibility
   status: PortalLinkStatus
   handshake?: PortalHandshakeState
@@ -444,6 +571,24 @@ export interface CreatePortalLinkInput {
   remoteNodeId?: string
   endpoint?: string
   fingerprint?: string
+  handshakeId?: string
+  userAuthorizationCode?: string
+  mailboxSize?: number
+  localRole?: PortalNodeRole
+  visibility?: PortalVisibility
+  metadata?: Record<string, unknown>
+}
+
+export interface UpdatePortalLinkInput {
+  remoteTreeId?: string
+  remoteRootServerId?: string
+  remoteNodeId?: string
+  endpoint?: string
+  fingerprint?: string
+  handshakeId?: string
+  userAuthorizationCode?: string
+  mailboxSize?: number
+  localRole?: PortalNodeRole
   visibility?: PortalVisibility
   metadata?: Record<string, unknown>
 }
@@ -458,6 +603,10 @@ export interface CreatePortalNodeInput {
   remoteNodeId?: string
   endpoint?: string
   fingerprint?: string
+  handshakeId?: string
+  userAuthorizationCode?: string
+  mailboxSize?: number
+  localRole?: PortalNodeRole
   visibility?: PortalVisibility
   metadata?: Record<string, unknown>
 }

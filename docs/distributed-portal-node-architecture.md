@@ -388,3 +388,45 @@ demo-remote-personal-tree/
 - 对外推送必须带证据链或明确标记证据不足。
 
 这套边界让分布式协作可以安全扩展，同时保留现有 WorkTree 内核的简单性。
+
+## 14. 参考系统抽象与当前落点
+
+这份 Portal / KG 设计不是照搬某个现成系统，而是抽取了两类公开协作系统里最稳定的结构：
+
+### 14.1 local-first / network-agnostic
+
+可借的点：
+
+- 本地状态优先，网络只负责同步。
+- 快照可长期保存，变更可以重放或重新合并。
+- 同一模型可以跑在本地回环、局域网、浏览器或桌面端。
+
+落到 Byte_cp：
+
+- root knowledgeGraph 与节点 alignmentContract 是本地优先的 durable state。
+- Portal link / mailbox 是同步机制，不是数据真相本身。
+- LAN、公网 relay、文件交换都应该只是 transport provider，而不是新的知识模型。
+
+### 14.2 provider abstraction / provider mesh
+
+可借的点：
+
+- provider 负责同步链路，文档/图谱模型不依赖单一协议。
+- 多个 provider 可以并行，提高可达性和冗余。
+- awareness / presence 与持久文档分离。
+
+落到 Byte_cp：
+
+- control plane：WorkTree、权限绑定、Portal contract、node mapping。
+- data plane：append-only portal mailbox、ack checkpoint、summary/report/access-request。
+- durable plane：root knowledgeGraph 快照与 alignmentContract。
+- awareness plane：在线状态、同步提示、临时 presence，只存在于 UI / session，不写回知识图谱。
+
+### 14.3 因此建议坚持的工程约束
+
+- root 图谱不要直接依赖某条网络链路是否在线。
+- Portal mailbox 必须允许离线积压和上线补投递。
+- presence 不能当 evidence，也不能直接升级为 graph node。
+- 后续如果引入 WebSocket / WebRTC / relay，也应该保持同一个 knowledgeGraph / alignmentContract 结构不变。
+
+这样扩公网时，变化只会发生在 provider 和同步策略，不会反向破坏 WorkTree 与知识图谱的数据模型。

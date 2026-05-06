@@ -34,6 +34,18 @@ function getProxyAgent(): ProxyAgent | undefined {
   return proxyAgent
 }
 
+function summarizeFetchFailure(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error)
+  const cause = (error as { cause?: unknown })?.cause
+  if (!cause || !(cause instanceof Error)) return message
+
+  const detail = cause as Error & { code?: string; address?: string; port?: number }
+  const parts = [cause.message]
+  if (detail.code) parts.push(detail.code)
+  if (detail.address || detail.port) parts.push([detail.address, detail.port].filter(Boolean).join(':'))
+  return `${message}: ${parts.filter(Boolean).join(' · ')}`
+}
+
 function sanitizeChatBody(body: ChatRequest & { stream: boolean }): ChatRequest & { stream: boolean } {
   return {
     ...body,
@@ -141,7 +153,7 @@ export class OpenAICompatibleProvider implements ModelProvider {
     return json.data?.map((m) => m.id) ?? []
   }
 
-  private fetch(
+  private async fetch(
     path: string,
     body: unknown,
     method: 'GET' | 'POST' = 'POST',
@@ -162,6 +174,22 @@ export class OpenAICompatibleProvider implements ModelProvider {
     }
     if (agent) opts.dispatcher = agent
 
-    return undiciFetch(url, opts as never) as unknown as Promise<Response>
+    try {
+      return await undiciFetch(url, opts as never) as unknown as Response
+    } catch (error) {
+      const proxyUrl = getProxyUrl()
+      if (agent) {
+        const directOpts = { ...opts }
+        delete directOpts.dispatcher
+        try {
+          return await undiciFetch(url, directOpts as never) as unknown as Response
+        } catch (directError) {
+          throw new Error(
+            `[${this.name}] fetch failed via proxy ${proxyUrl}; direct retry also failed. proxy=${summarizeFetchFailure(error)}; direct=${summarizeFetchFailure(directError)}`,
+          )
+        }
+      }
+      throw new Error(`[${this.name}] fetch failed: ${summarizeFetchFailure(error)}`)
+    }
   }
 }

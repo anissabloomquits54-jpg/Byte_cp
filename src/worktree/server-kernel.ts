@@ -51,6 +51,7 @@ import type {
   WorkTreeEventType,
   WorkTreeState,
   StartPortalHandshakeInput,
+  UpdatePortalLinkInput,
   VerifyPortalHandshakeInput,
 } from './types.ts'
 
@@ -177,6 +178,7 @@ export class WorkTreeServerKernel {
   createWorkArea(input: CreateWorkAreaInput): WorkArea {
     const ownerNodeId = input.ownerNodeId ?? this.state.rootNodeId
     const owner = this.getNodeOrThrow(ownerNodeId)
+    const rootNode = this.getNodeOrThrow(this.state.rootNodeId)
     const now = nowIso()
     const areaId = input.id ?? generateId('work-area')
     if (this.state.areas[areaId]) throw new Error(`工作区已存在: ${areaId}`)
@@ -199,6 +201,10 @@ export class WorkTreeServerKernel {
     this.state.areas[area.id] = area
     owner.grant = addResourcesToGrant(addWorkAreaToGrant(owner.grant, area.id), resources.map((resource) => resource.id))
     owner.updatedAt = now
+    if (rootNode.id !== owner.id) {
+      rootNode.grant = addResourcesToGrant(addWorkAreaToGrant(rootNode.grant, area.id), resources.map((resource) => resource.id))
+      rootNode.updatedAt = now
+    }
     this.touchState(now)
     this.recordEvent('area_created', { nodeId: ownerNodeId, areaId: area.id })
     return clone(area)
@@ -296,6 +302,10 @@ export class WorkTreeServerKernel {
       remoteNodeId: input.remoteNodeId,
       endpoint: input.endpoint,
       fingerprint: input.fingerprint,
+      handshakeId: input.handshakeId,
+      userAuthorizationCode: input.userAuthorizationCode,
+      mailboxSize: input.mailboxSize,
+      localRole: input.localRole,
       visibility: input.visibility,
       metadata: input.metadata,
     })
@@ -313,6 +323,10 @@ export class WorkTreeServerKernel {
       remoteNodeId: input.remoteNodeId,
       endpoint: input.endpoint,
       fingerprint: input.fingerprint,
+      handshakeId: input.handshakeId,
+      userAuthorizationCode: input.userAuthorizationCode,
+      mailboxSize: input.mailboxSize,
+      localRole: input.localRole,
       visibility: input.visibility ?? 'black-box',
       status: 'pending-handshake',
       metadata: input.metadata ? clone(input.metadata) : undefined,
@@ -332,6 +346,36 @@ export class WorkTreeServerKernel {
     localNode.updatedAt = now
     this.touchState(now)
     this.recordEvent('portal_link_created', { nodeId: localNode.id, data: { linkId: link.id } })
+    return clone(link)
+  }
+
+  updatePortalLink(linkId: string, input: UpdatePortalLinkInput): PortalLink {
+    const link = this.getPortalLinkOrThrow(linkId)
+    const localNode = this.getNodeOrThrow(link.localNodeId)
+    const now = nowIso()
+    if (input.remoteTreeId !== undefined) link.remoteTreeId = input.remoteTreeId || undefined
+    if (input.remoteRootServerId !== undefined) link.remoteRootServerId = input.remoteRootServerId || undefined
+    if (input.remoteNodeId !== undefined) link.remoteNodeId = input.remoteNodeId || undefined
+    if (input.endpoint !== undefined) link.endpoint = input.endpoint || undefined
+    if (input.fingerprint !== undefined) link.fingerprint = input.fingerprint || undefined
+    if (input.handshakeId !== undefined) link.handshakeId = input.handshakeId || undefined
+    if (input.userAuthorizationCode !== undefined) link.userAuthorizationCode = input.userAuthorizationCode || undefined
+    if (input.mailboxSize !== undefined) link.mailboxSize = input.mailboxSize
+    if (input.localRole !== undefined) link.localRole = input.localRole
+    if (input.visibility !== undefined) link.visibility = input.visibility
+    if (input.metadata !== undefined) link.metadata = input.metadata ? clone(input.metadata) : undefined
+    link.updatedAt = now
+    localNode.metadata = {
+      ...localNode.metadata,
+      kind: 'portal-node',
+      portalLinkId: link.id,
+      portalVisibility: link.visibility,
+      remoteTreeId: link.remoteTreeId,
+      remoteNodeId: link.remoteNodeId,
+    }
+    localNode.updatedAt = now
+    this.touchState(now)
+    this.recordEvent('directive_applied', { nodeId: localNode.id, data: { directiveType: 'portal-link-update', linkId } })
     return clone(link)
   }
 
@@ -478,6 +522,29 @@ export class WorkTreeServerKernel {
     this.touchState(next.updatedAt)
     this.recordEvent('progress_updated', { nodeId, data: { status: next.status, percent: next.percent } })
     return clone(next)
+  }
+
+  patchNodeMetadata(nodeId: string, patch: Record<string, unknown>): WorkNode {
+    const node = this.getNodeOrThrow(nodeId)
+    const now = nowIso()
+    node.metadata = {
+      ...(node.metadata ?? {}),
+      ...clone(patch),
+    }
+    node.updatedAt = now
+    this.touchState(now)
+    this.recordEvent('directive_applied', { nodeId, data: { directiveType: 'metadata-update' } })
+    return clone(node)
+  }
+
+  replaceNodeMetadata(nodeId: string, metadata: Record<string, unknown> | undefined): WorkNode {
+    const node = this.getNodeOrThrow(nodeId)
+    const now = nowIso()
+    node.metadata = metadata ? clone(metadata) : undefined
+    node.updatedAt = now
+    this.touchState(now)
+    this.recordEvent('directive_applied', { nodeId, data: { directiveType: 'metadata-replace' } })
+    return clone(node)
   }
 
   submitReport(nodeId: string, input: Omit<WorkReport, 'id' | 'nodeId' | 'createdAt'>): WorkReport {
@@ -901,7 +968,7 @@ function cloneState(state: WorkTreeState): WorkTreeState {
 }
 
 function normalizeRestoredState(state: WorkTreeState): WorkTreeState {
-  return {
+  const normalized = {
     ...state,
     portalLinks: state.portalLinks ?? {},
     portalMessages: state.portalMessages ?? {},
@@ -909,6 +976,11 @@ function normalizeRestoredState(state: WorkTreeState): WorkTreeState {
     pendingInterventions: state.pendingInterventions ?? {},
     events: state.events ?? [],
   }
+  const rootNode = normalized.nodes[normalized.rootNodeId]
+  if (rootNode) {
+    rootNode.grant = createRootGrant(Object.keys(normalized.areas ?? {}))
+  }
+  return normalized
 }
 
 function clone<T>(value: T): T {
