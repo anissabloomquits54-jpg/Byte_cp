@@ -10,6 +10,7 @@
     "demo:auth": "node --experimental-strip-types src/demo-auth-cli.ts",
     "gui": "node --experimental-strip-types src/pepa-gui.ts",
     "ui": "node --experimental-strip-types src/pepa-ui.ts",
+    "server": "node --experimental-strip-types src/pepapico.ts --server-host",
     "tui": "node --experimental-strip-types src/tui-entry.ts",
     "pico": "node --experimental-strip-types src/pepapico.ts",
     "pepacoo": "node --experimental-strip-types src/pepacoo.ts",
@@ -24,6 +25,7 @@
     "ink-select-input": "^6.2.0",
     "ink-spinner": "^5.0.0",
     "ink-text-input": "^6.0.0",
+    "officeparser": "^6.1.1",
     "react": "^19.2.5",
     "undici": "^8.1.0"
   },

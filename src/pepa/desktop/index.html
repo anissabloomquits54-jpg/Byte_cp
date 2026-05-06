@@ -17,6 +17,7 @@
           </div>
           <div class="menu-group">
             <button class="menu-button" type="button" data-menu="projectMenu">项目</button>
+            <button class="menu-button" id="openCollaboration" type="button">协作</button>
             <button class="menu-button" type="button" data-menu="viewMenu">查看</button>
             <button class="menu-button" type="button" data-menu="terminalMenu">终端</button>
             <button class="menu-button" type="button" data-menu="helpMenu">帮助</button>
@@ -37,7 +38,6 @@
           <button id="openProjectWindow" type="button">新窗口打开项目</button>
           <button id="saveProject" type="button">保存项目</button>
           <button id="saveProjectAs" type="button">项目另存为</button>
-          <button id="joinExternalProject" type="button">项目协作</button>
           <button id="refreshState" type="button">刷新状态</button>
         </div>
         <div id="viewMenu" class="menu-popover" hidden>
@@ -355,16 +355,45 @@
         <section class="settings-panel collaboration-panel" role="dialog" aria-modal="true" aria-label="Project collaboration">
           <header class="settings-header">
             <div>
-              <div class="settings-title">项目协作</div>
-              <div class="settings-subtitle" id="collaborationSubtitle">把当前本地项目切到多人协作，或加入他人的协作入口</div>
+              <div class="settings-title">协作</div>
+              <div class="settings-subtitle" id="collaborationSubtitle">统一查看本地 root-service、局域网协作状态与加入他人项目入口</div>
             </div>
             <button class="icon-button" id="closeCollaborationModal" type="button" aria-label="Close">×</button>
           </header>
           <div class="collaboration-body">
             <section class="settings-card">
               <div class="node-editor-section-header">
-                <div class="pane-title">1. 启用当前项目的局域网协作</div>
-                <button class="ghost-button small" id="runCollaborationStatus" type="button">查看当前状态</button>
+                <div class="pane-title">1. 本地 Root Service</div>
+                <div class="authorization-actions">
+                  <button class="ghost-button small" id="refreshCollaborationServer" type="button">刷新 Server</button>
+                  <button class="send-button small" id="ensureCollaborationServer" type="button">打开独立 Server</button>
+                </div>
+              </div>
+              <div class="collaboration-server-summary" id="collaborationServerSummary">-</div>
+              <div class="collaboration-note" id="collaborationServerMeta">-</div>
+              <div class="collaboration-server-grid">
+                <section class="collaboration-server-section">
+                  <div class="pane-title">在线客户端</div>
+                  <div class="collaboration-server-list" id="collaborationServerClients">-</div>
+                </section>
+                <section class="collaboration-server-section">
+                  <div class="pane-title">历史用户</div>
+                  <div class="collaboration-server-list" id="collaborationServerUsers">-</div>
+                </section>
+              </div>
+              <label class="node-editor-stack">
+                <span>协作 / Server 指令</span>
+                <input id="collaborationServerCommand" type="text" placeholder="例如 open、status、users、/lan 或 /join 127.0.0.1:42712" />
+              </label>
+              <div class="authorization-actions">
+                <button class="ghost-button small" id="submitCollaborationServerCommand" type="button">执行指令</button>
+              </div>
+            </section>
+
+            <section class="settings-card">
+              <div class="node-editor-section-header">
+                <div class="pane-title">2. 启用当前项目的局域网协作</div>
+                <button class="ghost-button small" id="runCollaborationStatus" type="button">查看 /lan 状态</button>
               </div>
               <div class="collaboration-grid">
                 <label>
@@ -383,7 +412,7 @@
             </section>
 
             <section class="settings-card">
-              <div class="pane-title">2. 导出某个节点给外部协作者</div>
+              <div class="pane-title">3. 导出某个节点给外部协作者</div>
               <div class="collaboration-grid">
                 <label>
                   <span>节点 ID</span>
@@ -407,7 +436,7 @@
             </section>
 
             <section class="settings-card">
-              <div class="pane-title">3. 签发邀请给协作者</div>
+              <div class="pane-title">4. 签发邀请给协作者</div>
               <div class="collaboration-grid">
                 <label>
                   <span>邀请标签</span>
@@ -431,7 +460,7 @@
             </section>
 
             <section class="settings-card">
-              <div class="pane-title">4. 加入他人的协作项目</div>
+              <div class="pane-title">5. 加入他人的协作项目</div>
               <label class="node-editor-stack">
                 <span>协作入口 / 邀请 Capsule / Join 目标</span>
                 <input id="collaborationJoinTarget" type="text" placeholder="例如 127.0.0.1:42712 或 pico-lan:..." />

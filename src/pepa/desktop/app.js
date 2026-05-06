@@ -60,6 +60,7 @@
     turns: [],
     sessions: null,
     mate: null,
+    server: null,
     settings: null,
     busy: false,
     stopRequested: false,
@@ -73,6 +74,7 @@
     appearance: { ...DEFAULT_APPEARANCE },
     projectTheme: { ...DEFAULT_PROJECT_THEME },
     accountThemeColor: DEFAULT_ACCOUNT_THEME,
+    accountThemeUserId: null,
     dragDepth: 0,
     statusMessage: '',
     statusError: false,
@@ -236,6 +238,14 @@
     collaborationModal: document.getElementById('collaborationModal'),
     closeCollaborationModal: document.getElementById('closeCollaborationModal'),
     collaborationSubtitle: document.getElementById('collaborationSubtitle'),
+    collaborationServerSummary: document.getElementById('collaborationServerSummary'),
+    collaborationServerMeta: document.getElementById('collaborationServerMeta'),
+    collaborationServerClients: document.getElementById('collaborationServerClients'),
+    collaborationServerUsers: document.getElementById('collaborationServerUsers'),
+    collaborationServerCommand: document.getElementById('collaborationServerCommand'),
+    refreshCollaborationServer: document.getElementById('refreshCollaborationServer'),
+    ensureCollaborationServer: document.getElementById('ensureCollaborationServer'),
+    submitCollaborationServerCommand: document.getElementById('submitCollaborationServerCommand'),
     collaborationHostPort: document.getElementById('collaborationHostPort'),
     collaborationHostListen: document.getElementById('collaborationHostListen'),
     runCollaborationStatus: document.getElementById('runCollaborationStatus'),
@@ -291,7 +301,7 @@
     openProjectWindow: document.getElementById('openProjectWindow'),
     saveProject: document.getElementById('saveProject'),
     saveProjectAs: document.getElementById('saveProjectAs'),
-    joinExternalProject: document.getElementById('joinExternalProject'),
+    openCollaboration: document.getElementById('openCollaboration'),
     refreshState: document.getElementById('refreshState'),
     toggleTheme: document.getElementById('toggleTheme'),
     openAppearance: document.getElementById('openAppearance'),
@@ -317,7 +327,7 @@
   function syncAppearanceStateFromSettings() {
     state.appearance = hydrateAppearance(state.settings?.appearanceText)
     state.projectTheme = hydrateProjectTheme(state.settings?.projectThemeText)
-    state.accountThemeColor = resolveCurrentAccountThemeColor(state.settings?.account?.current)
+    syncCurrentAccountThemeState(state.settings?.account?.current)
     applyAppearance(resolveEffectiveAppearance())
     syncAppearanceInputs()
   }
@@ -363,7 +373,7 @@
     bindElementEvent(elements.openProjectWindow, 'click', () => chooseProjectWindow('open'))
     bindElementEvent(elements.saveProject, 'click', saveProjectState)
     bindElementEvent(elements.saveProjectAs, 'click', saveProjectStateAs)
-    bindElementEvent(elements.joinExternalProject, 'click', joinExternalProject)
+    bindElementEvent(elements.openCollaboration, 'click', joinExternalProject)
     bindElementEvent(elements.refreshState, 'click', refreshState)
     bindElementEvent(elements.toggleTheme, 'click', toggleTheme)
     bindElementEvent(elements.openAppearance, 'click', () => { void openSettings('appearance') })
@@ -410,6 +420,9 @@
     bindElementEvent(elements.collaborationModal, 'click', (event) => {
       if (event.target === elements.collaborationModal) closeCollaborationModal()
     })
+    bindElementEvent(elements.refreshCollaborationServer, 'click', refreshCollaborationServer)
+    bindElementEvent(elements.ensureCollaborationServer, 'click', ensureCollaborationServer)
+    bindElementEvent(elements.submitCollaborationServerCommand, 'click', submitCollaborationServerCommand)
     bindElementEvent(elements.runCollaborationStatus, 'click', runCollaborationStatus)
     bindElementEvent(elements.submitCollaborationHost, 'click', hostCollaborationProject)
     bindElementEvent(elements.submitCollaborationMap, 'click', mapCollaborationNode)
@@ -508,10 +521,11 @@
     state.turns = payload.turns || []
     state.sessions = payload.sessions || null
     state.mate = payload.mate || null
+    state.server = payload.server || null
     state.busy = Boolean(payload.busy)
     if (payload.settings) {
       state.settings = payload.settings
-      state.accountThemeColor = resolveCurrentAccountThemeColor(state.settings?.account?.current)
+      syncCurrentAccountThemeState(state.settings?.account?.current)
     }
     state.selectedNodeId = state.sessions?.activeNodeId || state.selectedNodeId || state.snapshot?.focusedNodeId || null
     syncInputHistoryFromTurns()
@@ -523,6 +537,7 @@
     renderWorktree()
     renderSessions()
     renderPermissions()
+    renderCollaborationOverview()
     renderTurns()
     renderAttachments()
     renderForkState()
@@ -639,10 +654,21 @@
 
   function resolveCurrentAccountThemeColor(account = state.settings?.account?.current) {
     const currentAccountId = state.settings?.account?.current?.id
-    if (account?.id && currentAccountId && account.id === currentAccountId && isValidHexColor(state.accountThemeColor)) {
+    if (
+      account?.id
+      && currentAccountId
+      && account.id === currentAccountId
+      && account.id === state.accountThemeUserId
+      && isValidHexColor(state.accountThemeColor)
+    ) {
       return state.accountThemeColor
     }
-    return isValidHexColor(account?.themeColor) ? account.themeColor : (isValidHexColor(state.accountThemeColor) ? state.accountThemeColor : DEFAULT_ACCOUNT_THEME)
+    return isValidHexColor(account?.themeColor) ? account.themeColor : DEFAULT_ACCOUNT_THEME
+  }
+
+  function syncCurrentAccountThemeState(account = state.settings?.account?.current) {
+    state.accountThemeUserId = account?.id || null
+    state.accountThemeColor = isValidHexColor(account?.themeColor) ? account.themeColor : DEFAULT_ACCOUNT_THEME
   }
 
   function resolveThemeTextColor(hex) {
@@ -2800,6 +2826,7 @@
     hideMenus()
     const currentNodeId = state.selectedNodeId || state.snapshot?.focusedNodeId || state.snapshot?.workTreeState?.rootNodeId || ''
     elements.collaborationSubtitle.textContent = `当前项目 ${state.snapshot?.projectName || '-'} · 当前节点 ${currentNodeId || '-'}`
+    elements.collaborationServerCommand.value = 'open'
     elements.collaborationHostPort.value = ''
     elements.collaborationHostListen.value = ''
     elements.collaborationMapNodeId.value = currentNodeId
@@ -2810,12 +2837,66 @@
     elements.collaborationInviteHours.value = '24'
     elements.collaborationJoinTarget.value = ''
     setModalMessage(elements.collaborationMessage, '先启动 Host，再映射节点并签发邀请；加入他人项目则直接在下方输入 join 目标。', false)
+    renderCollaborationOverview()
     elements.collaborationModal.hidden = false
   }
 
   function closeCollaborationModal() {
     elements.collaborationModal.hidden = true
     setModalMessage(elements.collaborationMessage, '-', false)
+  }
+
+  function renderCollaborationList(container, lines) {
+    if (!container) return
+    container.replaceChildren()
+    if (!Array.isArray(lines) || lines.length === 0) {
+      const empty = document.createElement('div')
+      empty.className = 'collaboration-note'
+      empty.textContent = '暂无记录'
+      container.append(empty)
+      return
+    }
+    lines.forEach((line) => {
+      const item = document.createElement('div')
+      item.className = 'collaboration-server-item'
+      item.textContent = line
+      container.append(item)
+    })
+  }
+
+  function renderCollaborationOverview() {
+    if (!elements.collaborationServerSummary) return
+    const server = state.server
+    if (!server) {
+      elements.collaborationServerSummary.textContent = '当前项目还没有本地 root-service 状态。'
+      elements.collaborationServerMeta.textContent = '执行 /server open 后，会打开独立 Root Service Terminal；这里显示的是整个项目的托管状态。'
+      renderCollaborationList(elements.collaborationServerClients, [])
+      renderCollaborationList(elements.collaborationServerUsers, [])
+      return
+    }
+
+    const rootServerLabel = [server.rootServerName || 'local-root-server', server.rootServerId || '-'].join(' / ')
+    elements.collaborationServerSummary.textContent = `${server.serverId} · ${server.phase} · ${rootServerLabel}`
+    elements.collaborationServerMeta.textContent = [
+      `Host PID ${server.hostProcessId}`,
+      `在线客户端 ${server.onlineClients?.length || 0}`,
+      `历史用户 ${server.historicalUsers?.length || 0}`,
+      server.lastCommand ? `最近指令 ${server.lastCommand}` : '',
+    ].filter(Boolean).join(' · ')
+    renderCollaborationList(
+      elements.collaborationServerClients,
+      (server.onlineClients || []).map((client) => {
+        const role = client.accountRole ? ` / ${client.accountRole}` : ''
+        return `${client.label} · ${client.clientKind} · ${client.accountLabel}${role}`
+      }),
+    )
+    renderCollaborationList(
+      elements.collaborationServerUsers,
+      (server.historicalUsers || []).map((user) => {
+        const role = user.accountRole ? ` / ${user.accountRole}` : ''
+        return `${user.accountLabel}${role} · online ${user.onlineClientCount}`
+      }),
+    )
   }
 
   async function runCollaborationCommand(command, successMessage) {
@@ -2830,6 +2911,24 @@
 
   async function runCollaborationStatus() {
     await runCollaborationCommand('/lan', '已请求刷新当前协作状态。')
+  }
+
+  async function refreshCollaborationServer() {
+    await runCollaborationCommand('/server status', '已请求刷新当前本地 Server 状态。')
+  }
+
+  async function ensureCollaborationServer() {
+    await runCollaborationCommand('/server open', '已请求打开当前项目的独立 Root Service Terminal。')
+  }
+
+  async function submitCollaborationServerCommand() {
+    const raw = String(elements.collaborationServerCommand.value || '').trim()
+    if (!raw) {
+      setModalMessage(elements.collaborationMessage, '请输入一条协作或 server 指令。', true)
+      return
+    }
+    const command = raw.startsWith('/') ? raw : `/server ${raw}`
+    await runCollaborationCommand(command, `已提交指令: ${command}`)
   }
 
   async function hostCollaborationProject() {
@@ -4574,6 +4673,7 @@
   }
 
   function updateAccountThemeFromInput() {
+    state.accountThemeUserId = state.settings?.account?.current?.id || null
     state.accountThemeColor = isValidHexColor(elements.accountThemeColor?.value) ? elements.accountThemeColor.value : DEFAULT_ACCOUNT_THEME
     renderAccountCard()
     renderSettings()

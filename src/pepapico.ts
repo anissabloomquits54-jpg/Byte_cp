@@ -125,6 +125,11 @@ import {
   getGlobalSummary,
 } from './global-config.ts'
 import type { ProjectTemplate, GlobalProviderProfile } from './global-config.ts'
+import {
+  extractReadableFileText,
+  inferDocumentAttachmentKind as inferReadableAttachmentKind,
+  inferDocumentMime as inferReadableAttachmentMime,
+} from './document-text.ts'
 import { openDetachedNodeWindow, runNodeScriptInCurrentTerminal } from './terminal-window.ts'
 import {
   buildCommandInitials,
@@ -147,6 +152,19 @@ import type {
   UserAuthConfig,
   UserSessionContext,
 } from './user-auth.ts'
+import {
+  attachLocalRootServiceClient,
+  detachLocalRootServiceClient,
+  ensureLocalRootService,
+  getLocalRootServiceState,
+  recordLocalRootServiceCommand,
+  touchLocalRootServiceClient,
+  updateLocalRootServiceClientIdentity,
+} from './root-service/local-service.ts'
+import type {
+  PepaLocalRootServiceClientSession,
+  PepaLocalRootServiceState,
+} from './root-service/local-service.ts'
 
 // ============================================================
 //  ANSI
@@ -880,6 +898,39 @@ function resolveRuntimeArgumentSuggestions(line: string): InteractiveInputSugges
         { token: 'set', description: '设置外部访问密码' },
         { token: 'clear', description: '清除外部访问密码' },
         { token: 'status', description: '查看密码门槛状态' },
+      ])
+    }
+  }
+
+  if (root === 'server') {
+    if (tokens.length <= 1 && (trailingSpace || tokens.length === 1)) {
+      return makeAppendedSuggestions(query, '/server', [
+        { token: 'status', description: '查看当前本地 root-service 状态' },
+        { token: 'host', description: '确保当前项目已由本地 root-service 托管' },
+        { token: 'open', description: '打开独立 Root Service Terminal' },
+        { token: 'share', description: '映射整个项目并签发分享 capsule' },
+        { token: 'admin', description: '管理项目管理员授权' },
+        { token: 'demo', description: '一键准备三人协作演示材料' },
+        { token: 'attach', description: '把当前 shell 重新附着到本地 root-service' },
+        { token: 'clients', description: '查看在线客户端' },
+        { token: 'users', description: '查看历史用户与在线用户' },
+        { token: 'stop', description: '查看第一阶段本地停用限制' },
+      ])
+    }
+
+    if ((tokens[1] ?? '') === 'admin' && currentTokenIndex === 2) {
+      return makeAppendedSuggestions(query, '/server admin', [
+        { token: 'self', description: '把当前账号绑定为项目管理员' },
+        { token: 'grant', description: '按邮箱授予项目管理员权限' },
+        { token: 'code', description: '生成项目管理员授权码' },
+        { token: 'apply', description: '应用项目管理员授权码' },
+        { token: 'list', description: '查看项目管理员绑定' },
+      ])
+    }
+
+    if ((tokens[1] ?? '') === 'demo' && currentTokenIndex === 2) {
+      return makeAppendedSuggestions(query, '/server demo', [
+        { token: 'prepare', description: '准备三人协作 demo：server、root 映射、分享链接、管理员授权' },
       ])
     }
   }
@@ -2565,6 +2616,15 @@ function buildActualCliCommandGuidance(): string {
     '/provider edit',
     '/provider reload',
     '/model',
+    '/server status',
+    '/server open',
+    '/server share <label> [viewer|operator] [hours]',
+    '/server admin self',
+    '/server admin grant <email> [label]',
+    '/server admin code',
+    '/server admin apply <authorizationCode>',
+    '/server admin list',
+    '/server demo prepare <peer1Email> <peer2Email>',
     '/node list',
     '/node enter <nodeId> [areaId]',
     '/node create <name> [--agent <agentName>] [--model <modelId>] <goal>',
@@ -2599,7 +2659,7 @@ function buildActualCliCommandGuidance(): string {
   const lines = [
     '# 当前真实存在的 PepaPico CLI 命令',
     '- 只能引用下列真实命令；如果不确定某条命令是否存在，先建议用户执行 /help 或 /dictionary，不要臆造命令。',
-    '- 在 agent 模式下，如果需要实际执行 PepaPico 控制命令（例如创建节点、切换节点模型、冻结/恢复节点、创建 portal），优先调用 `pepa_control` 工具；不要回答“我无法执行 CLI 命令”或要求用户代为输入。',
+    '- 在 agent 模式下，如果需要实际执行 PepaPico 控制命令（例如准备 server demo、创建分享链接、授权项目管理员、创建节点、切换节点模型、冻结/恢复节点、创建 portal），优先调用 `pepa_control` 工具；不要回答“我无法执行 CLI 命令”或要求用户代为输入。',
   ]
   for (const command of commands) {
     const entry = resolveRegisteredCommandEntry(command)
@@ -2610,6 +2670,7 @@ function buildActualCliCommandGuidance(): string {
   lines.push('- Portal 快速创建: `/portal create . <name> <goal>` 在当前聚焦节点下创建；`/portal create / <name> <goal>` 在 root 下创建；`/portal create .. <name> <goal>` 在最近父节点下创建。')
   lines.push('- Portal 名称 `<name>` 必须是单个 token，建议 kebab-case；`<goal>` 可以是完整中文句子，会吸收后续所有参数。')
   lines.push('- Portal 创建只建立本地 portal node/link；真实 LAN 同步、远端执行与加密传输仍是后续阶段，不要声称已经完成。')
+  lines.push('- 三人协作 demo 快速准备: `/server demo prepare <peer1Email> <peer2Email>` 会打开独立 Root Service Terminal、映射整个项目 root、创建两个分享 capsule、授予两个账号项目管理员权限，并输出 peer shell 命令。')
   lines.push('- Knowledge Graph 快速使用: `/kg status` 看图谱规模，`/kg sync` 从 WorkTree/alignmentContract 重建自动 sync:* 节点，`/kg scaffold .` 给当前节点生成 alignmentContract，`/kg show root` 输出 root knowledgeGraph JSON。')
   lines.push('- 当用户问“KG 能干什么”时，说明它是 WorkTree 的 durable knowledge layer：把节点目标、任务、上游/下游、注意点、checkpoint 和证据关系固化成 graph node/edge；Portal mailbox 只是 transport，presence 只是临时 awareness。')
   return lines.join('\n')
@@ -2631,7 +2692,7 @@ interface ConversationAttachment {
   path: string
   name: string
   size: number
-  kind: 'text' | 'image' | 'binary'
+  kind: 'text' | 'document' | 'image' | 'binary'
   mime: string
   addedAt: string
 }
@@ -2641,7 +2702,7 @@ export interface PepaPicoAttachmentSummary {
   name: string
   path: string
   size: number
-  kind: 'text' | 'image' | 'binary'
+  kind: 'text' | 'document' | 'image' | 'binary'
   mime: string
   addedAt: string
 }
@@ -2707,12 +2768,12 @@ function buildPromptProjectContext(ws: PepacooWorkspace): string {
   return lines.join('\n')
 }
 
-function buildCoordinatorRunContext(ws: PepacooWorkspace, kernel: WorkTreeServerKernel, coordinator: Agent): string {
+async function buildCoordinatorRunContext(ws: PepacooWorkspace, kernel: WorkTreeServerKernel, coordinator: Agent): Promise<string> {
   const cognition = ws.loadCognition()
   const autoMemory = ws.loadAutoMemory()
   const conversationMemory = ws.loadConversationMemory()
   const mode = session?.chatMode ?? 'agent'
-  const attachmentContext = session ? formatAttachmentsForContext(session.pendingAttachments) : ''
+  const attachmentContext = session ? await formatAttachmentsForContext(session.pendingAttachments) : ''
   const lines = [
     '# PepaPico Runtime Context',
     formatChatModeInstruction(mode),
@@ -2974,6 +3035,7 @@ const PEPA_CONTROL_ALLOWED_COMMANDS = new Map<string, Set<string> | null>([
   ['help', null],
   ['h', null],
   ['?', null],
+  ['server', new Set(['status', 'host', 'start', 'open', 'terminal', 'console', 'attach', 'clients', 'users', 'admin', 'share', 'demo'])],
   ['node', new Set(['list', 'status', 'enter', 'create', 'model', 'freeze', 'pause', 'resume', 'unfreeze', 'grant', 'goal'])],
   ['kg', new Set(['list', 'status', 'show', 'explain', 'sync', 'node', 'scaffold', 'scaffold-all', 'clear-node', 'clear-root'])],
   ['knowledge', new Set(['list', 'status', 'show', 'explain', 'sync', 'node', 'scaffold', 'scaffold-all', 'clear-node', 'clear-root'])],
@@ -2985,7 +3047,7 @@ const PEPA_CONTROL_ALLOWED_COMMANDS = new Map<string, Set<string> | null>([
 function createPepaControlTool(): Tool {
   return {
     name: 'pepa_control',
-    description: 'Execute safe, non-interactive PepaPico runtime control commands such as /node create, /node model, /node freeze, /node resume, /tree, /status, /kg sync, /kg scaffold, and safe /portal commands. Use this instead of asking the user to type CLI commands.',
+    description: 'Execute safe, non-interactive PepaPico runtime control commands such as /server status, /server host, /server demo prepare, /server share, /server admin grant, /node create, /node model, /node freeze, /node resume, /tree, /status, /kg sync, /kg scaffold, and safe /portal commands. Use this instead of asking the user to type CLI commands.',
     readOnly: false,
     tags: ['pepapico', 'runtime', 'control'],
     inputSchema: {
@@ -3066,7 +3128,7 @@ function validatePepaControlCommand(command: string): { ok: true } | { ok: false
   const third = rawThird?.toLowerCase() || ''
   const allowedSubcommands = root ? PEPA_CONTROL_ALLOWED_COMMANDS.get(root) : undefined
   if (allowedSubcommands === undefined) {
-    return { ok: false, message: `pepa_control 不允许执行 /${root || ''}；请只使用节点、模型、状态和 portal 的非交互控制命令` }
+    return { ok: false, message: `pepa_control 不允许执行 /${root || ''}；请只使用 server、节点、模型、KG、状态和 portal 的非交互控制命令` }
   }
   if (allowedSubcommands && !allowedSubcommands.has(sub || 'list')) {
     return { ok: false, message: `pepa_control 不允许执行 /${root} ${sub || ''}`.trim() }
@@ -4613,7 +4675,15 @@ function getCliAuthorizationBlockReason(): string | null {
 }
 
 function isAuthorizationFreeCommand(command: string): boolean {
-  return ['help', 'h', '?', 'user', 'account'].includes(command)
+  return [
+    'help', 'h', '?',
+    'exit', 'quit', 'q',
+    'restart', 'reload',
+    'launcher', 'home', 'worlds', 'leave',
+    'project', 'cd', 'open', 'switch',
+    'user', 'account',
+    'server', 'join', 'collab',
+  ].includes(command)
 }
 
 function getCurrentRuntimeUser(): AuthUser | null {
@@ -4662,6 +4732,7 @@ function formatCliUserMessageForAgent(message: string): string {
 export function setPepaPicoRuntimeUserContext(context: UserSessionContext | null): PepaPicoRuntimeSnapshot | null {
   externalUserContext = context
   syncSessionRuntimeIdentity()
+  syncRuntimeServiceAttachment()
   return session ? createPepaPicoRuntimeSnapshot() : null
 }
 
@@ -4673,6 +4744,7 @@ function syncSessionRuntimeIdentity(): void {
   const actor = createCurrentCliActorBinding()
   syncAgentTreeRuntimeIdentity(session.coordinator, authority, actor)
   syncStoredNodeAgentPermissionPolicies()
+  syncRuntimeServiceAttachment()
 }
 
 function syncAgentTreeRuntimeIdentity(
@@ -4944,42 +5016,11 @@ function resolveAuthorityAgentForNode(node: WorkNode): { node: WorkNode; agent: 
 }
 
 function inferAttachmentKind(pathValue: string): ConversationAttachment['kind'] {
-  const ext = extname(pathValue).toLowerCase()
-  if (['.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.svg'].includes(ext)) return 'image'
-  if (isLikelyTextAttachment(pathValue)) return 'text'
-  return 'binary'
+  return inferReadableAttachmentKind(pathValue)
 }
 
 function inferAttachmentMime(pathValue: string): string {
-  const ext = extname(pathValue).toLowerCase()
-  const known: Record<string, string> = {
-    '.txt': 'text/plain',
-    '.md': 'text/markdown',
-    '.json': 'application/json',
-    '.ts': 'text/typescript',
-    '.tsx': 'text/typescript',
-    '.js': 'text/javascript',
-    '.jsx': 'text/javascript',
-    '.html': 'text/html',
-    '.css': 'text/css',
-    '.csv': 'text/csv',
-    '.png': 'image/png',
-    '.jpg': 'image/jpeg',
-    '.jpeg': 'image/jpeg',
-    '.gif': 'image/gif',
-    '.webp': 'image/webp',
-    '.svg': 'image/svg+xml',
-  }
-  return known[ext] ?? 'application/octet-stream'
-}
-
-function isLikelyTextAttachment(pathValue: string): boolean {
-  const ext = extname(pathValue).toLowerCase()
-  return [
-    '.txt', '.md', '.markdown', '.json', '.jsonl', '.yaml', '.yml', '.toml', '.xml', '.html', '.css',
-    '.js', '.jsx', '.ts', '.tsx', '.py', '.rs', '.go', '.java', '.c', '.cpp', '.h', '.hpp', '.cs',
-    '.rb', '.php', '.sh', '.ps1', '.bat', '.sql', '.csv', '.log', '.env', '.gitignore', '.dockerfile',
-  ].includes(ext)
+  return inferReadableAttachmentMime(pathValue)
 }
 
 function createAttachment(pathInput: string): ConversationAttachment {
@@ -4999,15 +5040,21 @@ function createAttachment(pathInput: string): ConversationAttachment {
   }
 }
 
-function formatAttachmentsForContext(attachments: ConversationAttachment[]): string {
+async function formatAttachmentsForContext(attachments: ConversationAttachment[]): Promise<string> {
   if (attachments.length === 0) return ''
   const lines = ['## User Attachments']
   for (const attachment of attachments) {
     lines.push(`- ${attachment.name}: kind=${attachment.kind} mime=${attachment.mime} size=${attachment.size} path=${attachment.path}`)
-    if (attachment.kind === 'text') {
+    if (attachment.kind === 'text' || attachment.kind === 'document') {
       try {
-        const content = readFileSync(attachment.path, 'utf-8')
-        lines.push('', `### ${attachment.name}`, '```text', truncatePromptText(content, ATTACHMENT_TEXT_MAX_CHARS), '```')
+        const extracted = await extractReadableFileText(attachment.path)
+        if (extracted.source === 'officeparser') {
+          lines.push(`  extractedBy=officeparser fileType=${extracted.fileType ?? 'document'}`)
+        }
+        const excerpt = extracted.content.length > 0
+          ? truncatePromptText(extracted.content, ATTACHMENT_TEXT_MAX_CHARS)
+          : '(未抽取到文本内容)'
+        lines.push('', `### ${attachment.name}`, '```text', excerpt, '```')
       } catch (error) {
         lines.push(`  读取失败: ${error instanceof Error ? error.message : String(error)}`)
       }
@@ -5064,6 +5111,8 @@ function handleAttachCommand(args: string[]): void {
     ok(`已添加附件: ${attachment.name}`)
     if (attachment.kind === 'image') {
       info('当前会把图片作为附件路径和元数据传入上下文；视觉模型直传还未接入。')
+    } else if (attachment.kind === 'document') {
+      info('当前会自动解析 PDF/Word/Excel/PPT 等文档文本，并把抽取结果带入下一轮上下文。')
     }
   } catch (error) {
     err(error instanceof Error ? error.message : String(error))
@@ -6802,8 +6851,101 @@ function isLocalDemoCollaborationTarget(value: string): boolean {
   return normalized.includes('127.0.0.1') || normalized.includes('localhost') || normalized.includes('[::1]')
 }
 
+interface DecodedLanInviteCapsule {
+  v: number
+  kind: string
+  inviteId: string
+  token: string
+  endpoint?: string
+  fingerprint?: string
+  expiresAt?: string
+}
+
+function stripJoinTargetQuotes(value: string): string {
+  const trimmed = value.trim()
+  if (trimmed.length >= 2) {
+    const first = trimmed[0]
+    const last = trimmed[trimmed.length - 1]
+    if ((first === '"' && last === '"') || (first === "'" && last === "'")) return trimmed.slice(1, -1).trim()
+  }
+  return trimmed
+}
+
+function decodeLanInviteCapsule(target: string): DecodedLanInviteCapsule | null {
+  const normalized = stripJoinTargetQuotes(target)
+  if (!normalized.startsWith('pico-lan:')) return null
+  try {
+    const raw = Buffer.from(normalized.slice('pico-lan:'.length), 'base64url').toString('utf-8')
+    const parsed = JSON.parse(raw) as Partial<DecodedLanInviteCapsule>
+    if (parsed.v !== 1 || parsed.kind !== 'pepapico-lan-invite') return null
+    if (typeof parsed.inviteId !== 'string' || typeof parsed.token !== 'string') return null
+    return {
+      v: parsed.v,
+      kind: parsed.kind,
+      inviteId: parsed.inviteId,
+      token: parsed.token,
+      endpoint: typeof parsed.endpoint === 'string' ? parsed.endpoint : undefined,
+      fingerprint: typeof parsed.fingerprint === 'string' ? parsed.fingerprint : undefined,
+      expiresAt: typeof parsed.expiresAt === 'string' ? parsed.expiresAt : undefined,
+    }
+  } catch {
+    return null
+  }
+}
+
+function isInviteExpired(expiresAt?: string): boolean {
+  if (!expiresAt) return false
+  const timestamp = Date.parse(expiresAt)
+  return Number.isFinite(timestamp) && timestamp <= Date.now()
+}
+
+function acceptLocalDemoInvite(target: string): boolean {
+  if (!session) return false
+  const capsule = decodeLanInviteCapsule(target)
+  if (!capsule) return false
+  const currentUser = getCurrentRuntimeUser()
+  if (!currentUser) {
+    warn('请先执行 /user switch 登录协作者账号，再使用该分享 capsule。')
+    return true
+  }
+  const configInvite = session.ws.getCollaborationConfig().invites.find((invite) => invite.id === capsule.inviteId)
+  const secretInvite = loadCollaborationSecrets(session.ws).invites.find((invite) => invite.id === capsule.inviteId)
+  if (!configInvite || !secretInvite || secretInvite.token !== capsule.token) {
+    warn('当前项目无法验证这个分享 capsule；请确认 shell2/3 打开的是 host 输出 capsule 的同一个项目。')
+    return true
+  }
+  if (configInvite.status !== 'active' || secretInvite.status !== 'active' || isInviteExpired(configInvite.expiresAt) || isInviteExpired(capsule.expiresAt)) {
+    warn('这个分享 capsule 已过期或已撤销。')
+    return true
+  }
+  const allowedInterventions: SupervisorCapability[] = configInvite.role === 'viewer'
+    ? ['view']
+    : [...AUTHORIZATION_CODE_CAPABILITIES]
+  const rootNodeId = getProjectAdminRootNodeId()
+  const config = session.ws.getProjectAuthorizationConfig()
+  const normalizedEmail = normalizeDemoEmail(currentUser.email)
+  const binding: ProjectAuthorizationBinding = {
+    userId: currentUser.id,
+    email: normalizedEmail,
+    accountLabel: currentUser.displayName || normalizedEmail,
+    permissionNodeId: rootNodeId,
+    allowedInterventions,
+    note: `accepted ${configInvite.role} collaboration invite ${configInvite.id}`,
+  }
+  const bindings = config.bindings.filter((entry) => entry.userId !== currentUser.id && entry.email !== normalizedEmail)
+  session.ws.saveProjectAuthorizationConfig({
+    ...config,
+    bindings: [binding, ...bindings],
+  })
+  currentCliAuthorization = null
+  syncSessionRuntimeIdentity()
+  saveCurrentSessionSnapshot()
+  ok(`已接受分享 capsule，并为 ${binding.accountLabel} 绑定 ${configInvite.role === 'viewer' ? 'viewer' : 'operator/admin'} 权限。`)
+  return true
+}
+
 async function enterCollaborationProject(targetArg?: string): Promise<void> {
-  const target = targetArg?.trim() || await ask('协作项目地址 / 邀请 capsule: ')
+  const target = stripJoinTargetQuotes(targetArg?.trim() || await ask('协作项目地址 / 邀请 capsule: '))
   if (!target) {
     info('已取消加入协作项目')
     return
@@ -6816,6 +6958,7 @@ async function enterCollaborationProject(targetArg?: string): Promise<void> {
   log(`  握手: RSA-4096 required`)
   log(`  通信: end-to-end encrypted channel required`)
   log(`  Demo: ${localDemo ? '127.0.0.1 可作为本机协作演示目标' : '当前不会发起公网连接'}`)
+  acceptLocalDemoInvite(target)
   warn('协作数据平面尚未接通；此入口目前只固定项目入口形态、visitor 语义和安全边界。')
 }
 
@@ -7521,11 +7664,23 @@ interface CliProjectAuthorization {
   reason?: string
 }
 
+interface RuntimeServiceClientDescriptor {
+  clientKind?: string
+  clientLabel?: string
+  processId?: number
+}
+
 let session: Session | null = null
 let picoUserState: PicoUserState | null = null
 let externalUserContext: UserSessionContext | null = null
 let currentCliAuthorization: CliProjectAuthorization | null = null
 let embeddedRuntimeMode = false
+let activeRuntimeServiceAttachment: {
+  projectPath: string
+  clientId: string
+  clientKind: string
+  clientLabel: string
+} | null = null
 
 const DRIFT_GUARD_NUMERIC_KEYS = {
   threshold: { min: 1, max: 100 },
@@ -7535,6 +7690,547 @@ const DRIFT_GUARD_NUMERIC_KEYS = {
   maxDelegations: { min: 1, max: 10 },
   delegationMaxTurns: { min: 2, max: 20 },
 } as const
+
+function resolveRuntimeServiceAccountIdentity(): { accountId: string; accountLabel: string; accountRole: string | null } {
+  const authorization = getCurrentCliAuthorization() ?? resolveCurrentCliProjectAuthorization()
+  const user = getCurrentRuntimeUser()
+  return {
+    accountId: authorization?.accountId || user?.id || LOCAL_ROOT_CLIENT_ACCOUNT_ID,
+    accountLabel: authorization?.accountLabel || user?.displayName || user?.email || 'local-root-client',
+    accountRole: authorization?.role || user?.role || null,
+  }
+}
+
+function resolveRuntimeServiceClientDefaults(descriptor?: RuntimeServiceClientDescriptor): Required<RuntimeServiceClientDescriptor> {
+  const clientKind = descriptor?.clientKind || 'shell-console'
+  const clientLabel = descriptor?.clientLabel || (clientKind === 'desktop-ui' ? 'Pepa Desktop' : 'Pepa Shell')
+  return {
+    clientKind,
+    clientLabel,
+    processId: descriptor?.processId ?? process.pid,
+  }
+}
+
+function detachRuntimeServiceAttachment(): void {
+  if (!activeRuntimeServiceAttachment) return
+  detachLocalRootServiceClient(activeRuntimeServiceAttachment.projectPath, activeRuntimeServiceAttachment.clientId)
+  activeRuntimeServiceAttachment = null
+}
+
+function syncRuntimeServiceAttachment(): void {
+  if (!session || !activeRuntimeServiceAttachment) return
+  if (activeRuntimeServiceAttachment.projectPath !== session.ws.projectPath) return
+  const rootServer = session.workTreeKernel.snapshot().rootServer
+  const existingService = getLocalRootServiceState(session.ws.projectPath)
+  const hostProcessId = activeRuntimeServiceAttachment.clientKind === 'server-terminal'
+    ? process.pid
+    : existingService?.hostProcessId ?? process.pid
+  ensureLocalRootService({
+    projectPath: session.ws.projectPath,
+    projectName: session.ws.getMeta().projectName,
+    hostProcessId,
+    rootServerId: rootServer.id,
+    rootServerName: rootServer.name,
+    rootServerMode: rootServer.mode,
+    rootServerEndpoint: rootServer.endpoint ?? null,
+  })
+  updateLocalRootServiceClientIdentity(
+    session.ws.projectPath,
+    activeRuntimeServiceAttachment.clientId,
+    resolveRuntimeServiceAccountIdentity(),
+  )
+  touchLocalRootServiceClient(session.ws.projectPath, activeRuntimeServiceAttachment.clientId)
+}
+
+function attachRuntimeToLocalRootService(descriptor?: RuntimeServiceClientDescriptor): PepaLocalRootServiceState | null {
+  if (!session) return null
+  const defaults = resolveRuntimeServiceClientDefaults(descriptor)
+  const projectPath = session.ws.projectPath
+  const projectName = session.ws.getMeta().projectName
+  const rootServer = session.workTreeKernel.snapshot().rootServer
+  const existingService = getLocalRootServiceState(projectPath)
+  const hostProcessId = defaults.clientKind === 'server-terminal'
+    ? defaults.processId
+    : existingService?.hostProcessId ?? defaults.processId
+
+  if (
+    activeRuntimeServiceAttachment
+    && (
+      activeRuntimeServiceAttachment.projectPath !== projectPath
+      || activeRuntimeServiceAttachment.clientKind !== defaults.clientKind
+      || activeRuntimeServiceAttachment.clientLabel !== defaults.clientLabel
+    )
+  ) {
+    detachRuntimeServiceAttachment()
+  }
+
+  const service = ensureLocalRootService({
+    projectPath,
+    projectName,
+    hostProcessId,
+    rootServerId: rootServer.id,
+    rootServerName: rootServer.name,
+    rootServerMode: rootServer.mode,
+    rootServerEndpoint: rootServer.endpoint ?? null,
+  })
+
+  if (activeRuntimeServiceAttachment?.projectPath === projectPath) {
+    syncRuntimeServiceAttachment()
+    return getLocalRootServiceState(projectPath)
+  }
+
+  const identity = resolveRuntimeServiceAccountIdentity()
+  const client = attachLocalRootServiceClient({
+    projectPath,
+    clientKind: defaults.clientKind,
+    label: defaults.clientLabel,
+    processId: defaults.processId,
+    accountId: identity.accountId,
+    accountLabel: identity.accountLabel,
+    accountRole: identity.accountRole,
+  })
+  activeRuntimeServiceAttachment = {
+    projectPath,
+    clientId: client.id,
+    clientKind: client.clientKind,
+    clientLabel: client.label,
+  }
+  return service
+}
+
+function formatRuntimeServiceClient(client: PepaLocalRootServiceClientSession): string {
+  const account = client.accountLabel || client.accountId
+  const role = client.accountRole ? ` / ${client.accountRole}` : ''
+  return `${client.label} (${client.clientKind}) account=${account}${role} pid=${client.processId}`
+}
+
+function printLocalRootServiceStatus(service: PepaLocalRootServiceState): void {
+  divider()
+  log(`${C.bold}Local Root Service${C.reset}`)
+  log(`  serverId: ${service.serverId}`)
+  log(`  phase: ${service.phase} / status: ${service.status}`)
+  log(`  project: ${service.projectName} (${service.projectPath})`)
+  log(`  hostPid: ${service.hostProcessId}`)
+  log(`  rootServer: ${service.rootServerName ?? '-'} (${service.rootServerId ?? '-'}) / ${service.rootServerMode ?? '-'}`)
+  if (service.rootServerEndpoint) log(`  endpoint: ${service.rootServerEndpoint}`)
+  if (service.lastCommandAt) log(`  lastCommand: ${service.lastCommand ?? '-'} @ ${service.lastCommandAt}`)
+  log(`  onlineClients: ${service.onlineClients.length} / historicalUsers: ${service.historicalUsers.length}`)
+}
+
+function printLocalRootServiceClients(service: PepaLocalRootServiceState): void {
+  divider()
+  log(`${C.bold}Root Service Clients${C.reset}`)
+  if (service.onlineClients.length === 0) {
+    info('当前没有在线附着客户端')
+    return
+  }
+  for (const client of service.onlineClients) {
+    log(`  - ${formatRuntimeServiceClient(client)}`)
+    log(`      attached=${client.attachedAt} lastSeen=${client.lastSeenAt}`)
+  }
+}
+
+function printLocalRootServiceUsers(service: PepaLocalRootServiceState): void {
+  divider()
+  log(`${C.bold}Root Service Users${C.reset}`)
+  if (service.historicalUsers.length === 0) {
+    info('当前还没有历史用户记录')
+    return
+  }
+  for (const user of service.historicalUsers) {
+    const role = user.accountRole ? ` / ${user.accountRole}` : ''
+    log(`  - ${user.accountLabel} (${user.accountId})${role}`)
+    log(`      firstSeen=${user.firstSeenAt} lastSeen=${user.lastSeenAt} online=${user.onlineClientCount}`)
+  }
+}
+
+function normalizeDemoEmail(value: string): string {
+  return value.trim().toLowerCase()
+}
+
+function labelFromEmail(email: string): string {
+  const local = email.split('@')[0]?.trim()
+  return local || email
+}
+
+function getProjectAdminRootNodeId(): string {
+  if (!session) throw new Error('当前不在任何项目环境中')
+  return session.workTreeKernel.getRootNode().id
+}
+
+function ensureServerAdminManager(action: string, options?: { allowBootstrapSelf?: boolean }): boolean {
+  if (!session) {
+    warn('当前不在任何项目环境中')
+    return false
+  }
+  const authorization = getCurrentCliAuthorization() ?? resolveCurrentCliProjectAuthorization()
+  if (isCliAuthorizationFullAuthority(authorization) || authorization.allowedInterventions.includes('user-authorize')) return true
+  const config = session.ws.getProjectAuthorizationConfig()
+  if (options?.allowBootstrapSelf && config.bindings.length === 0) return true
+  warn(`${action} 需要 root 或 user-authorize 权限；当前账号 ${authorization.accountLabel} 未授权。`)
+  return false
+}
+
+function upsertProjectAdminBinding(input: {
+  email?: string
+  userId?: string
+  accountLabel?: string
+  note?: string
+}): ProjectAuthorizationBinding {
+  if (!session) throw new Error('当前不在任何项目环境中')
+  const config = session.ws.getProjectAuthorizationConfig()
+  const rootNodeId = getProjectAdminRootNodeId()
+  const normalizedEmail = input.email ? normalizeDemoEmail(input.email) : undefined
+  const normalizedUserId = input.userId?.trim() || undefined
+  if (!normalizedEmail && !normalizedUserId) throw new Error('需要 email 或 userId')
+  const accountLabel = input.accountLabel?.trim() || normalizedEmail || normalizedUserId || 'project-admin'
+  const binding: ProjectAuthorizationBinding = {
+    ...(normalizedUserId ? { userId: normalizedUserId } : {}),
+    ...(normalizedEmail ? { email: normalizedEmail } : {}),
+    accountLabel,
+    permissionNodeId: rootNodeId,
+    allowedInterventions: [...AUTHORIZATION_CODE_CAPABILITIES],
+    note: input.note ?? `server admin grant at ${new Date().toISOString()}`,
+  }
+  const bindings = config.bindings.filter((entry) => {
+    if (normalizedUserId && entry.userId === normalizedUserId) return false
+    if (normalizedEmail && entry.email === normalizedEmail) return false
+    return true
+  })
+  session.ws.saveProjectAuthorizationConfig({
+    ...config,
+    bindings: [binding, ...bindings],
+  })
+  currentCliAuthorization = null
+  syncSessionRuntimeIdentity()
+  saveCurrentSessionSnapshot()
+  return binding
+}
+
+function generateProjectAdminCode(): string {
+  if (!session) throw new Error('当前不在任何项目环境中')
+  const authorization = getCurrentCliAuthorization() ?? resolveCurrentCliProjectAuthorization()
+  const config = session.ws.getProjectAuthorizationConfig()
+  const payload: AuthorizationCodePayload = {
+    version: config.codeState.version,
+    permissionNodeId: getProjectAdminRootNodeId(),
+    allowedInterventions: [...AUTHORIZATION_CODE_CAPABILITIES],
+    issuedAt: new Date().toISOString(),
+    issuedBy: authorization.accountId,
+  }
+  return encodeAuthorizationCode(payload, config.codeState.secret)
+}
+
+function printProjectAdminBindings(): void {
+  if (!session) return
+  const config = session.ws.getProjectAuthorizationConfig()
+  divider()
+  log(`${C.bold}Project Admin Bindings${C.reset}`)
+  if (config.bindings.length === 0) {
+    info('当前没有显式账号绑定；admin 角色账号仍会走默认 root 授权。')
+    return
+  }
+  for (const binding of config.bindings) {
+    const subject = binding.email ?? binding.userId ?? binding.accountLabel ?? '(unknown)'
+    log(`  - ${subject} -> ${binding.permissionNodeId} [${(binding.allowedInterventions ?? []).join(',') || 'view'}]`)
+    if (binding.note) log(`      ${C.dim}${binding.note}${C.reset}`)
+  }
+}
+
+async function ensureDemoLanShare(options?: { port?: number; listenHost?: string }): Promise<void> {
+  if (!session) throw new Error('当前不在任何项目环境中')
+  const current = session.ws.getCollaborationConfig()
+  if (!current.enabled || current.mode !== 'lan') {
+    await handleLanCommand(session.ws, ['host', String(options?.port ?? current.port), options?.listenHost ?? current.listenHost])
+  }
+  const rootNodeId = getProjectAdminRootNodeId()
+  const permissions = parseCollaborationPermissions(['view', 'read', 'summarize', 'index', 'write', 'create-task', 'create-agent', 'delegate', 'approve', 'intervene', 'select-model'])
+  const mapping = upsertNodeMapping(session.ws, rootNodeId, 'whitelist', permissions)
+  ok(`已将整个项目映射到 root 节点 ${mapping.alias ?? rootNodeId}`)
+}
+
+function issueDemoShareInvite(label: string, role: CollaborationInviteRole = 'operator', hours = 24): { summary: CollaborationInviteSummary; token: string; capsule: string } {
+  if (!session) throw new Error('当前不在任何项目环境中')
+  const issued = issueCollaborationInvite(session.ws, label, role, hours)
+  ok(`分享链接 ${label}: ${issued.summary.id}`)
+  log(`  Capsule: ${issued.capsule}`)
+  return issued
+}
+
+async function prepareServerDemo(args: string[]): Promise<void> {
+  if (!session) {
+    warn('当前不在任何项目环境中')
+    return
+  }
+  if (!ensureServerAdminManager('/server demo prepare', { allowBootstrapSelf: true })) return
+
+  const emails = args.map(normalizeDemoEmail).filter(Boolean)
+  if (emails.length < 2) {
+    warn('用法: /server demo prepare <peer1Email> <peer2Email> [peer3Email...]')
+    return
+  }
+
+  const currentUser = getCurrentRuntimeUser()
+  if (currentUser) {
+    upsertProjectAdminBinding({
+      userId: currentUser.id,
+      email: currentUser.email,
+      accountLabel: currentUser.displayName,
+      note: 'demo host self admin bootstrap',
+    })
+    ok(`Host 账号已绑定项目管理员: ${currentUser.displayName} <${currentUser.email}>`)
+  } else {
+    info('当前为 local-root-client，将使用本地 root client 默认权限完成 demo 准备。')
+  }
+
+  openRootServiceTerminal(session.ws.projectPath)
+  await ensureDemoLanShare()
+
+  const adminCode = generateProjectAdminCode()
+  const issuedInvites = emails.map((email) => {
+    const label = labelFromEmail(email)
+    const binding = upsertProjectAdminBinding({
+      email,
+      accountLabel: label,
+      note: 'demo peer project admin grant',
+    })
+    const invite = issueDemoShareInvite(label, 'operator', 24)
+    return { email, label, binding, invite }
+  })
+
+  divider()
+  log(`${C.bold}Demo Ready${C.reset}`)
+  log(`  项目: ${session.ws.getMeta().projectName}`)
+  log(`  Root node: ${getProjectAdminRootNodeId()}`)
+  log(`  管理员授权码备用: ${adminCode}`)
+  log('')
+  log(`${C.bold}第二、第三个 Pepa Shell 录制命令${C.reset}`)
+  issuedInvites.forEach((entry, index) => {
+    log(`  # Shell ${index + 2}: ${entry.email}`)
+    log(`  npm run pico -- "${session!.ws.projectPath}"`)
+    log('  /user switch')
+    log(`  /join "${entry.invite.capsule}"`)
+    log('  /server status')
+    log('  # 如果要展示授权码流程，可在该账号进入项目后执行:')
+    log(`  /server admin apply ${adminCode}`)
+  })
+  log('')
+  log(`${C.bold}Host 后续展示命令${C.reset}`)
+  log('  /server status')
+  log('  /server clients')
+  log('  /server users')
+  log('  /server admin list')
+  log('  /kg scaffold-all --force')
+  log('  /kg sync demo-collaboration')
+}
+
+function isProcessAlive(pid: number): boolean {
+  if (!Number.isInteger(pid) || pid <= 0) return false
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch {
+    return false
+  }
+}
+
+function findActiveServerTerminal(service: PepaLocalRootServiceState): PepaLocalRootServiceClientSession | null {
+  return service.onlineClients.find((client) => client.clientKind === 'server-terminal' && isProcessAlive(client.processId)) ?? null
+}
+
+function openRootServiceTerminal(projectPath: string): void {
+  const service = getLocalRootServiceState(projectPath)
+  const activeServerTerminal = service ? findActiveServerTerminal(service) : null
+  if (activeServerTerminal) {
+    ok(`独立 server terminal 已在运行: PID ${activeServerTerminal.processId}`)
+    info('当前阶段无法跨进程把已有系统终端主动置顶；可在终端列表中找到该 Root Service Terminal。')
+    return
+  }
+
+  openDetachedNodeWindow({
+    title: 'PepaPico Root Service Terminal',
+    workingDirectory: process.cwd(),
+    scriptPath: 'src/pepapico.ts',
+    nodeArgs: ['--experimental-strip-types'],
+    scriptArgs: ['--server-host', resolve(projectPath)],
+  })
+  ok('已打开独立 Root Service Terminal')
+  info('该终端会成为当前项目的 server 本体；当前 shell / desktop 通过协作面板刷新并可视化管理它。')
+}
+
+async function handleServerCommand(args: string[]): Promise<void> {
+  if (!session) {
+    warn('当前不在任何项目环境中')
+    return
+  }
+
+  const sub = (args[0] ?? 'status').toLowerCase()
+  if (sub === 'open' || sub === 'terminal' || sub === 'console') {
+    openRootServiceTerminal(session.ws.projectPath)
+    return
+  }
+
+  if (sub === 'admin') {
+    const action = (args[1] ?? 'list').toLowerCase()
+
+    if (action === 'self') {
+      if (!ensureServerAdminManager('/server admin self', { allowBootstrapSelf: true })) return
+      const user = getCurrentRuntimeUser()
+      if (!user) {
+        warn('当前没有登录用户；local-root-client 已默认拥有 root 权限。')
+        return
+      }
+      upsertProjectAdminBinding({
+        userId: user.id,
+        email: user.email,
+        accountLabel: user.displayName,
+        note: 'self project admin grant',
+      })
+      ok(`当前账号已绑定项目管理员: ${user.displayName} <${user.email}>`)
+      return
+    }
+
+    if (action === 'grant') {
+      if (!ensureServerAdminManager('/server admin grant')) return
+      const email = normalizeDemoEmail(args[2] ?? '')
+      if (!email) {
+        warn('用法: /server admin grant <email> [label]')
+        return
+      }
+      const label = args.slice(3).join(' ').trim() || labelFromEmail(email)
+      upsertProjectAdminBinding({
+        email,
+        accountLabel: label,
+        note: 'server admin grant',
+      })
+      ok(`已授予 ${email} 项目管理员权限`)
+      return
+    }
+
+    if (action === 'code') {
+      if (!ensureServerAdminManager('/server admin code')) return
+      const code = generateProjectAdminCode()
+      ok('已生成项目管理员授权码')
+      log(`  ${code}`)
+      return
+    }
+
+    if (action === 'apply') {
+      const code = args.slice(2).join(' ').trim()
+      if (!code) {
+        warn('用法: /server admin apply <authorizationCode>')
+        return
+      }
+      try {
+        const result = managePepaPicoNodeAuthorization({
+          action: 'apply-code',
+          nodeId: getProjectAdminRootNodeId(),
+          code,
+        })
+        ok(result.message ?? '已应用项目管理员授权码')
+      } catch (error) {
+        warn(error instanceof Error ? error.message : String(error))
+      }
+      return
+    }
+
+    if (action === 'list' || action === 'status') {
+      printProjectAdminBindings()
+      return
+    }
+
+    log('  /server admin self')
+    log('  /server admin grant <email> [label]')
+    log('  /server admin code')
+    log('  /server admin apply <authorizationCode>')
+    log('  /server admin list')
+    return
+  }
+
+  if (sub === 'share') {
+    if (!ensureServerAdminManager('/server share')) return
+    const label = args[1] || `peer-${Date.now().toString().slice(-4)}`
+    const role: CollaborationInviteRole = args[2] === 'viewer' ? 'viewer' : 'operator'
+    const hours = args[3] ? Number.parseInt(args[3], 10) : 24
+    if (!Number.isInteger(hours) || hours <= 0 || hours > 24 * 30) {
+      warn('邀请有效期必须是 1-720 小时')
+      return
+    }
+    try {
+      await ensureDemoLanShare()
+      issueDemoShareInvite(label, role, hours)
+    } catch (error) {
+      warn(error instanceof Error ? error.message : String(error))
+    }
+    return
+  }
+
+  if (sub === 'demo') {
+    const action = (args[1] ?? 'prepare').toLowerCase()
+    if (action !== 'prepare') {
+      warn('用法: /server demo prepare <peer1Email> <peer2Email>')
+      return
+    }
+    try {
+      await prepareServerDemo(args.slice(2))
+    } catch (error) {
+      warn(error instanceof Error ? error.message : String(error))
+    }
+    return
+  }
+
+  if (sub === 'host' || sub === 'start' || sub === 'attach') {
+    const service = attachRuntimeToLocalRootService({
+      clientKind: 'shell-console',
+      clientLabel: 'Pepa Shell',
+    })
+    if (!service) {
+      warn('本地 root-service 初始化失败')
+      return
+    }
+    ok(`已确保当前项目由本地 root-service 托管: ${service.serverId}`)
+    printLocalRootServiceStatus(service)
+    return
+  }
+
+  const service = getLocalRootServiceState(session.ws.projectPath)
+  if (!service) {
+    warn('当前项目尚未注册本地 root-service；请先执行 /server host')
+    return
+  }
+
+  if (sub === 'status' || sub === 'show' || sub === 'list') {
+    printLocalRootServiceStatus(service)
+    return
+  }
+
+  if (sub === 'clients' || sub === 'sessions') {
+    printLocalRootServiceClients(service)
+    return
+  }
+
+  if (sub === 'users' || sub === 'members') {
+    printLocalRootServiceUsers(service)
+    return
+  }
+
+  if (sub === 'stop') {
+    warn('第一阶段（集中，本地）暂不支持 /server stop 分离宿主；请使用 /exit、/launcher 或切换项目结束当前宿主。')
+    return
+  }
+
+  log('  /server')
+  log('  /server status')
+  log('  /server host')
+  log('  /server open')
+  log('  /server share <label> [viewer|operator] [hours]')
+  log('  /server admin <self|grant|code|apply|list> ...')
+  log('  /server demo prepare <peer1Email> <peer2Email>')
+  log('  /server attach')
+  log('  /server clients')
+  log('  /server users')
+  log('  /server stop')
+}
 
 function printSavedPicoAccounts(accounts: AuthAccountSummary[]): void {
   if (accounts.length === 0) {
@@ -8788,7 +9484,8 @@ function countGoalNodes(nodes: SerializedGoalNode[]): number {
 //  创建 Session
 // ============================================================
 
-async function createSession(projectPath: string, isNew?: boolean): Promise<Session> {
+async function createSession(projectPath: string, isNew?: boolean, serviceClient?: RuntimeServiceClientDescriptor): Promise<Session> {
+  detachRuntimeServiceAttachment()
   const ws = isNew ? await doInitWithTemplate(projectPath) : doInit(projectPath)
   const meta = ws.getMeta()
   const workTreeStore = ws.getWorkTreeStore()
@@ -8916,6 +9613,7 @@ async function createSession(projectPath: string, isNew?: boolean): Promise<Sess
   }
   session = sess
   syncSessionRuntimeIdentity()
+  const localService = attachRuntimeToLocalRootService(serviceClient ?? { clientKind: 'shell-console', clientLabel: 'Pepa Shell' })
 
   // 挂载 sub_agent 工具
   attachSubAgentTool(coordinator, ws, os)
@@ -8927,6 +9625,7 @@ async function createSession(projectPath: string, isNew?: boolean): Promise<Sess
 
   // 记录到全局最近项目
   addRecentProject(ws.projectPath, meta.projectName)
+  if (localService) ok(`本地 root-service: ${localService.serverId}`)
 
   return sess
 }
@@ -9229,12 +9928,15 @@ ${C.bold}九、日常工作流${C.reset}
 //  可嵌入 Terminal Runtime API
 // ============================================================
 
-export async function openPepaPicoTerminalRuntime(projectPath: string): Promise<PepaPicoRuntimeOpenResult> {
+export async function openPepaPicoTerminalRuntime(
+  projectPath: string,
+  options?: RuntimeServiceClientDescriptor,
+): Promise<PepaPicoRuntimeOpenResult> {
   const captured = await capturePepaPicoOutput(async () => {
     initGlobalConfig()
     embeddedRuntimeMode = true
     try {
-      const runtimeSession = await createSession(resolve(projectPath))
+      const runtimeSession = await createSession(resolve(projectPath), undefined, options)
       return runtimeSession
     } finally {
       embeddedRuntimeMode = false
@@ -9330,6 +10032,12 @@ async function dispatchPepaPicoTerminalInput(
   if (!session) throw new Error('无活跃 PepaPico runtime session')
   if (!trimmed) return createPepaPicoTerminalResult('noop')
 
+  syncRuntimeServiceAttachment()
+  if (activeRuntimeServiceAttachment) {
+    touchLocalRootServiceClient(session.ws.projectPath, activeRuntimeServiceAttachment.clientId)
+  }
+  if (trimmed.startsWith('/')) recordLocalRootServiceCommand(session.ws.projectPath, trimmed)
+
   const { ws, os, coordinator } = session
   syncSessionRuntimeIdentity()
   const authorizationReason = getCliAuthorizationBlockReason()
@@ -9348,7 +10056,7 @@ async function dispatchPepaPicoTerminalInput(
     const beforeMessages = cloneChatMessages(target.agent.messages)
     const result = await runAuthorityAgentTurn(os, target.agent, formatCliUserMessageForAgent(trimmed), {
       mode: session.chatMode,
-      context: buildCoordinatorRunContext(ws, session.workTreeKernel, target.agent),
+      context: await buildCoordinatorRunContext(ws, session.workTreeKernel, target.agent),
       signal: options?.signal,
     })
     if (result.abortedBySignal) {
@@ -9483,6 +10191,14 @@ async function dispatchPepaPicoTerminalInput(
       await handlePortalCommand(args)
       return createPepaPicoTerminalResult('command')
 
+    case 'server':
+      await handleServerCommand(args)
+      return createPepaPicoTerminalResult('command')
+
+    case 'join': case 'collab':
+      await enterCollaborationProject(args.join(' '))
+      return createPepaPicoTerminalResult('command')
+
     case 'provider': {
       const sub = args[0]
       if (!sub || sub === 'list' || sub === 'show') showProviderSummary(ws)
@@ -9562,7 +10278,7 @@ async function dispatchPepaPicoTerminalInput(
       dispatchEmbeddedTemplateList()
       return createPepaPicoTerminalResult('command')
 
-    case 'launcher': case 'home': case 'worlds': case 'leave': case 'project': case 'join': case 'collab': case 'cd': case 'open': case 'switch': case 'restart': case 'reload': case 'dictionary': case 'dict': case 'diictionary': case 'dictionary_win': case 'dictionary-win': case 'tutorial':
+    case 'launcher': case 'home': case 'worlds': case 'leave': case 'project': case 'cd': case 'open': case 'switch': case 'restart': case 'reload': case 'dictionary': case 'dict': case 'diictionary': case 'dictionary_win': case 'dictionary-win': case 'tutorial':
       return blockEmbeddedCommand(`/${command} 会切换进程、启动外部窗口或进入交互流程，GUI 载体内暂不直接接管`)
 
     default:
@@ -10015,6 +10731,10 @@ async function interactiveLoop(): Promise<void> {
           await handlePortalCommand(args)
           break
 
+        case 'server':
+          await handleServerCommand(args)
+          break
+
         case 'launcher': case 'home': case 'worlds': case 'leave': {
           saveCurrentSessionSnapshot()
           providerCache.clear()
@@ -10381,7 +11101,7 @@ async function interactiveLoop(): Promise<void> {
         }
         const result = await runAuthorityAgentTurn(os, target.agent, trimmed, {
           mode: session!.chatMode,
-          context: buildCoordinatorRunContext(ws, session!.workTreeKernel, target.agent),
+          context: await buildCoordinatorRunContext(ws, session!.workTreeKernel, target.agent),
         })
         log('\n' + result.response)
         log(`${C.dim}  [tokens: ${result.totalTokens}, turns: ${result.turns}]${C.reset}`)
@@ -10396,6 +11116,59 @@ async function interactiveLoop(): Promise<void> {
     }
     log('')
   }
+}
+
+async function rootServiceTerminalLoop(): Promise<void> {
+  if (!session) { err('无活跃 root-service 会话'); return }
+  header('Root Service Terminal')
+  info('这是当前项目的 server 本体终端；当前 shell / desktop 可通过 /server status 或协作面板观察它。')
+  info('常用命令: /server status, /server clients, /server users, /tree, /lan, /portal list, /exit')
+  log('')
+
+  const prompt = () => `${C.bold}${C.magenta}server${C.reset}:${session?.ws.getMeta().projectName ?? 'project'}> `
+  while (true) {
+    const input = await new Promise<string>((resolveInput) => {
+      rl.question(prompt(), resolveInput)
+    })
+    const trimmed = input.trim()
+    if (!trimmed) continue
+
+    if (trimmed === '/exit' || trimmed === '/quit' || trimmed === '/q') {
+      saveCurrentSessionSnapshot()
+      detachRuntimeServiceAttachment()
+      ok('Root Service Terminal 已保存状态并退出')
+      rl.close()
+      process.exit(0)
+    }
+
+    try {
+      await dispatchPepaPicoTerminalInput(trimmed)
+    } catch (error) {
+      warn(error instanceof Error ? error.message : String(error))
+    }
+    log('')
+  }
+}
+
+async function startRootServiceTerminal(projectPath: string): Promise<void> {
+  const absProjectPath = resolve(projectPath || '.')
+  if (!existsSync(absProjectPath)) {
+    err(`路径不存在: ${absProjectPath}`)
+    process.exit(1)
+  }
+
+  const ws = new PepacooWorkspace(absProjectPath)
+  if (!ws.isInitialized()) {
+    err('该目录还不是 PepaPico 项目；请先用普通 shell/desktop 打开并初始化项目，再启动独立 server。')
+    process.exit(1)
+  }
+
+  showSplash(absProjectPath)
+  await createSession(absProjectPath, false, {
+    clientKind: 'server-terminal',
+    clientLabel: 'Root Service Terminal',
+  })
+  await rootServiceTerminalLoop()
 }
 
 // ============================================================
@@ -10417,6 +11190,11 @@ async function main() {
   const globalDir = initGlobalConfig()
 
   await ensurePicoUserAuthenticated(globalDir)
+
+  if (args[0] === '--server-host' || args[0] === 'server-host') {
+    await startRootServiceTerminal(args[1] || process.cwd())
+    return
+  }
 
   if (args.length === 0 || args[0] === '--launcher') {
     await launcherLoop()

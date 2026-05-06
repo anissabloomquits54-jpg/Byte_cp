@@ -40,7 +40,7 @@
     "blockers": [
       "模型执行失败: fetch failed"
     ],
-    "updatedAt": "2026-05-06T10:40:03.966Z",
+    "updatedAt": "2026-05-06T12:08:42.944Z",
     "aggregate": {
       "totalChildren": 3,
       "completedChildren": 0,
@@ -57,7 +57,7 @@
   },
   "supervisors": [],
   "createdAt": "2026-05-04T11:28:53.271Z",
-  "updatedAt": "2026-05-06T10:40:03.966Z",
+  "updatedAt": "2026-05-06T12:08:42.944Z",
   "metadata": {
     "agentPermissionPolicy": {
       "deniedTools": [

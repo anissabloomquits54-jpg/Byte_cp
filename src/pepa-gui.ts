@@ -239,7 +239,10 @@ function ensureActiveSession(history: GuiHistoryFile, nodeId: string, agentId: s
 }
 
 async function createRuntimeBundle(projectPath: string): Promise<RuntimeBundle> {
-  const opened = await openPepaPicoTerminalRuntime(projectPath)
+  const opened = await openPepaPicoTerminalRuntime(projectPath, {
+    clientKind: 'legacy-gui',
+    clientLabel: 'Legacy GUI',
+  })
   const runtimeSession = opened.session
   const snapshot = opened.snapshot
   const models = runtimeSession.ws.getModels()

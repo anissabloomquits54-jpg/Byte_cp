@@ -53,7 +53,7 @@
         "blockers": [
           "模型执行失败: fetch failed"
         ],
-        "updatedAt": "2026-05-06T10:40:03.966Z",
+        "updatedAt": "2026-05-06T12:08:42.944Z",
         "aggregate": {
           "totalChildren": 3,
           "completedChildren": 0,
@@ -70,7 +70,7 @@
       },
       "supervisors": [],
       "createdAt": "2026-05-04T11:28:53.271Z",
-      "updatedAt": "2026-05-06T10:40:03.966Z",
+      "updatedAt": "2026-05-06T12:08:42.944Z",
       "metadata": {
         "agentPermissionPolicy": {
           "deniedTools": [
@@ -460,7 +460,7 @@
         "portalVisibility": "black-box",
         "portalRole": "parallel",
         "portal": {
-          "enabled": true,
+          "enabled": false,
           "handshakeId": "portal-cf2a8050-bbb9-4b3c-a900-d2f2d46eeefc",
           "mailboxSize": 100,
           "localRole": "parallel",
@@ -469,7 +469,7 @@
         }
       },
       "createdAt": "2026-05-05T13:34:37.973Z",
-      "updatedAt": "2026-05-06T10:40:03.983Z"
+      "updatedAt": "2026-05-06T12:08:42.953Z"
     },
     "work-node-1777991280167-3": {
       "id": "work-node-1777991280167-3",
@@ -1723,10 +1723,38 @@
         "linkId": "portal-link-1778064003976-3",
         "handshakeId": "portal-handshake-1778064009277-7"
       }
+    },
+    {
+      "id": "worktree-event-1778069322944-1",
+      "type": "directive_applied",
+      "at": "2026-05-06T12:08:42.944Z",
+      "nodeId": "work-node-1777988077973-1",
+      "parentNodeId": "work-root-1777894133271-2",
+      "data": {
+        "directiveType": "update-grant"
+      }
+    },
+    {
+      "id": "worktree-event-1778069322945-2",
+      "type": "directive_applied",
+      "at": "2026-05-06T12:08:42.945Z",
+      "nodeId": "work-node-1777988077973-1",
+      "data": {
+        "directiveType": "metadata-update"
+      }
+    },
+    {
+      "id": "worktree-event-1778069322953-3",
+      "type": "directive_applied",
+      "at": "2026-05-06T12:08:42.953Z",
+      "nodeId": "work-node-1777988077973-1",
+      "data": {
+        "directiveType": "metadata-update"
+      }
     }
   ],
   "createdAt": "2026-05-04T11:28:53.271Z",
-  "updatedAt": "2026-05-06T10:40:09.277Z",
+  "updatedAt": "2026-05-06T12:08:42.953Z",
   "portalLinks": {
     "portal-link-1778022752600-3": {
       "id": "portal-link-1778022752600-3",

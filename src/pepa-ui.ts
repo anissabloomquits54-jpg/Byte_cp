@@ -35,6 +35,8 @@ import {
 import { executeShellCommand } from './pepa/command-service.ts'
 import type { PepaChatMode, PepaShellCommandResult, PepaShellState, PepaThinkingMode } from './pepa/shell-types.ts'
 import type { ChatMessage } from './provider/types.ts'
+import { getLocalRootServiceState } from './root-service/local-service.ts'
+import type { PepaLocalRootServiceState } from './root-service/local-service.ts'
 import { createUserAuthConfig, UserAuthStore } from './user-auth.ts'
 import type { AuthAccountSummary, AuthUser, UserAuthConfig, UserSessionContext } from './user-auth.ts'
 import { PepacooWorkspace } from './workspace.ts'
@@ -70,6 +72,7 @@ interface UiState {
   startedAt: string
   sessions: UiSessionState
   mate: UiMateState
+  server: PepaLocalRootServiceState | null
 }
 
 interface UiSubmitResponse extends UiState {
@@ -664,7 +667,10 @@ async function initializeRuntime(projectPath: string, force = false): Promise<vo
   currentAgentMessages = null
 
   getAuthStore()
-  const opened = await openPepaPicoTerminalRuntime(nextProjectPath)
+  const opened = await openPepaPicoTerminalRuntime(nextProjectPath, {
+    clientKind: 'desktop-ui',
+    clientLabel: 'Pepa Desktop',
+  })
   syncPepaRuntimeUserContext()
   snapshot = getPepaPicoRuntimeSnapshot()
   desktopSessionStore = loadDesktopSessionStore(nextProjectPath)
@@ -909,6 +915,7 @@ function getUiState(): UiState {
     startedAt,
     sessions: getSessionState(),
     mate: getMateState(),
+    server: getLocalRootServiceState(currentProjectPath ?? getSnapshot().projectPath),
   }
 }
 
