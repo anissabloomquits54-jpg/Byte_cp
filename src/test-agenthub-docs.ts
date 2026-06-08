@@ -83,10 +83,10 @@ function main(): void {
   }
 
   const recovery = read('docs/agenthub-github-recovery.md')
-  for (const term of ['git log -1 --oneline', 'agenthub-main-latest.bundle', 'agenthub-commits-latest.patch', 'agenthub-source-package-latest.zip', 'git bundle verify', 'Invoke-WebRequest']) {
+  for (const term of ['git log -1 --oneline', 'agenthub-main-latest.bundle', 'agenthub-commits-latest.patch', 'agenthub-source-package-latest.zip', 'git format-patch 8d0382b..HEAD', 'git bundle verify', 'Invoke-WebRequest']) {
     assert.ok(recovery.includes(term), `GitHub recovery guide missing term: ${term}`)
   }
-  for (const staleTerm of ['agenthub-main-1fec9d4.bundle', 'agenthub-commit-1fec9d4.patch']) {
+  for (const staleTerm of ['agenthub-main-1fec9d4.bundle', 'agenthub-commit-1fec9d4.patch', 'git format-patch --root']) {
     assert.ok(!recovery.includes(staleTerm), `GitHub recovery guide should not reference stale package: ${staleTerm}`)
   }
 

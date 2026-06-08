@@ -87,11 +87,13 @@ git push origin main
 
 ```powershell
 New-Item -ItemType Directory -Force .agenthub | Out-Null
-git format-patch --root HEAD --stdout | Set-Content -Encoding UTF8 .agenthub\agenthub-commits-latest.patch
+git format-patch 8d0382b..HEAD --stdout | Set-Content -Encoding UTF8 .agenthub\agenthub-commits-latest.patch
 git bundle create .agenthub\agenthub-main-latest.bundle HEAD main
 Invoke-WebRequest -UseBasicParsing http://127.0.0.1:4317/api/source-package.zip -OutFile .agenthub\agenthub-source-package-latest.zip
 git bundle verify .agenthub\agenthub-main-latest.bundle
 ```
+
+这里的 `8d0382b` 是 AgentHub 产品层开始前的本地基线提交；patch 包只包含 AgentHub 交付改动，完整历史迁移请使用 bundle。
 
 如果 `Invoke-WebRequest` 失败，先启动 AgentHub Web Demo：
 
