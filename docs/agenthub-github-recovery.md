@@ -2,10 +2,10 @@
 
 ## 当前状态
 
-AgentHub 产品代码已经在本地提交完成，提交号：
+AgentHub 产品代码已经在本地提交完成。当前最新提交以本机 Git 为准：
 
-```text
-1fec9d4 feat: add AgentHub multi-agent demo
+```powershell
+git log -1 --oneline
 ```
 
 本地验收命令：
@@ -78,15 +78,15 @@ git push origin main
 如果当前机器不能直接推送，可以使用 `.agenthub` 下的补救包：
 
 ```text
-.agenthub/agenthub-main-1fec9d4.bundle
-.agenthub/agenthub-commit-1fec9d4.patch
-.agenthub/agenthub-source-package.zip
+.agenthub/agenthub-main-latest.bundle
+.agenthub/agenthub-commits-latest.patch
+.agenthub/agenthub-source-package-latest.zip
 ```
 
 推荐优先使用 bundle，因为它保留 Git 历史：
 
 ```powershell
-git clone .agenthub/agenthub-main-1fec9d4.bundle AgentHub-Byte_cp
+git clone .agenthub/agenthub-main-latest.bundle AgentHub-Byte_cp
 cd AgentHub-Byte_cp
 git remote set-url origin <新的仓库地址>
 git push origin main
@@ -95,10 +95,10 @@ git push origin main
 如果只需要把本次改动应用到已有仓库，可以使用 patch：
 
 ```powershell
-git am <路径>\agenthub-commit-1fec9d4.patch
+git am <路径>\agenthub-commits-latest.patch
 ```
 
-`agenthub-source-package.zip` 用作轻量源码交付包，包含 AgentHub Demo、验收脚本、Web/桌面相关文件和交付文档。
+`agenthub-source-package-latest.zip` 用作轻量源码交付包，包含 AgentHub Demo、验收脚本、Web/桌面相关文件和交付文档。
 
 ## 不要提交的本地文件
 

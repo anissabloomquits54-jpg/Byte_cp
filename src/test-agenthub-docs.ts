@@ -82,6 +82,14 @@ function main(): void {
     assert.ok(audit.includes(term), `final audit missing term: ${term}`)
   }
 
+  const recovery = read('docs/agenthub-github-recovery.md')
+  for (const term of ['git log -1 --oneline', 'agenthub-main-latest.bundle', 'agenthub-commits-latest.patch', 'agenthub-source-package-latest.zip']) {
+    assert.ok(recovery.includes(term), `GitHub recovery guide missing term: ${term}`)
+  }
+  for (const staleTerm of ['agenthub-main-1fec9d4.bundle', 'agenthub-commit-1fec9d4.patch']) {
+    assert.ok(!recovery.includes(staleTerm), `GitHub recovery guide should not reference stale package: ${staleTerm}`)
+  }
+
   const readme = read('README.md')
   for (const term of ['AgentHub Demo 快速入口', 'npm run agenthub:verify', 'docs/agenthub-requirements-coverage.md', 'docs/agenthub-final-audit.md', 'docs/agenthub-github-recovery.md']) {
     assert.ok(readme.includes(term), `README missing AgentHub entry term: ${term}`)
