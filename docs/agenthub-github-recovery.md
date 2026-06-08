@@ -83,6 +83,22 @@ git push origin main
 .agenthub/agenthub-source-package-latest.zip
 ```
 
+如果这些文件不存在，或者本地又追加了新的提交，先在项目根目录重新生成 latest 补救包：
+
+```powershell
+New-Item -ItemType Directory -Force .agenthub | Out-Null
+git format-patch --root HEAD --stdout | Set-Content -Encoding UTF8 .agenthub\agenthub-commits-latest.patch
+git bundle create .agenthub\agenthub-main-latest.bundle HEAD main
+Invoke-WebRequest -UseBasicParsing http://127.0.0.1:4317/api/source-package.zip -OutFile .agenthub\agenthub-source-package-latest.zip
+git bundle verify .agenthub\agenthub-main-latest.bundle
+```
+
+如果 `Invoke-WebRequest` 失败，先启动 AgentHub Web Demo：
+
+```powershell
+npm run agenthub:web
+```
+
 推荐优先使用 bundle，因为它保留 Git 历史：
 
 ```powershell
