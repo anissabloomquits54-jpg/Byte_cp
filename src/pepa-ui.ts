@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { spawn } from 'node:child_process'
+import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -297,6 +297,16 @@ interface UiKnowledgeActionResponse extends UiState {
   message?: string
 }
 
+interface UiAgentHubDesktopResponse {
+  action: 'open' | 'status' | 'stop'
+  status: 'running' | 'stopped'
+  url: string
+  port: number
+  pid?: number
+  startedAt?: string
+  external?: boolean
+}
+
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const desktopRoot = join(__dirname, 'pepa', 'desktop')
 const DEFAULT_APPEARANCE_TEXT = `${JSON.stringify({
@@ -359,8 +369,123 @@ async function main(): Promise<void> {
 
 async function startDesktopApp(options: UiOptions): Promise<void> {
   const electron: ElectronModule = await import('electron')
-  const { app, BrowserWindow, ipcMain, clipboard, dialog } = electron
+  const { app, BrowserWindow, Notification, ipcMain, clipboard, dialog } = electron
   const windows = new Set<InstanceType<ElectronModule['BrowserWindow']>>()
+  let agentHubProcess: ChildProcess | null = null
+  let agentHubStartedAt: string | undefined
+
+  const getAgentHubDesktopPort = (): number => {
+    const parsed = Number(process.env.AGENTHUB_DESKTOP_PORT ?? process.env.AGENTHUB_PORT)
+    return Number.isInteger(parsed) && parsed > 0 ? parsed : 4320
+  }
+
+  const getAgentHubDesktopUrl = (): string => `http://127.0.0.1:${getAgentHubDesktopPort()}`
+
+  const ensureAgentHubDesktopServer = async (): Promise<UiAgentHubDesktopResponse> => {
+    const port = getAgentHubDesktopPort()
+    const url = getAgentHubDesktopUrl()
+    if (await isAgentHubServerReady(url)) {
+      return {
+        action: 'open',
+        status: 'running',
+        url,
+        port,
+        pid: agentHubProcess?.pid,
+        startedAt: agentHubStartedAt,
+        external: !agentHubProcess,
+      }
+    }
+
+    if (agentHubProcess && !agentHubProcess.killed) {
+      await waitForAgentHubServer(url, 10_000)
+      return {
+        action: 'open',
+        status: 'running',
+        url,
+        port,
+        pid: agentHubProcess.pid,
+        startedAt: agentHubStartedAt,
+      }
+    }
+
+    mkdirSync(resolve(process.cwd(), '.agenthub'), { recursive: true })
+    agentHubStartedAt = new Date().toISOString()
+    const nodeCommand = process.env.npm_node_execpath || process.env.NODE || 'node'
+    agentHubProcess = spawn(nodeCommand, ['--experimental-strip-types', 'src/agenthub-web.ts', String(port)], {
+      cwd: process.cwd(),
+      env: {
+        ...process.env,
+        AGENTHUB_PORT: String(port),
+        AGENTHUB_STATE_PATH: process.env.AGENTHUB_STATE_PATH ?? `.agenthub/desktop-agenthub-${port}.json`,
+      },
+      stdio: 'ignore',
+      windowsHide: true,
+    })
+    agentHubProcess.once('exit', () => {
+      agentHubProcess = null
+      agentHubStartedAt = undefined
+    })
+    agentHubProcess.unref()
+    await waitForAgentHubServer(url, 10_000)
+    return {
+      action: 'open',
+      status: 'running',
+      url,
+      port,
+      pid: agentHubProcess.pid,
+      startedAt: agentHubStartedAt,
+    }
+  }
+
+  const openAgentHubDesktopWindow = async (): Promise<UiAgentHubDesktopResponse> => {
+    const status = await ensureAgentHubDesktopServer()
+    const agentHubWindow = new BrowserWindow({
+      width: 1280,
+      height: 820,
+      minWidth: 860,
+      minHeight: 620,
+      title: 'AgentHub',
+      backgroundColor: '#f5f7fb',
+      autoHideMenuBar: true,
+      webPreferences: {
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+      },
+    })
+    await agentHubWindow.loadURL(status.url)
+    if (Notification.isSupported()) {
+      new Notification({
+        title: 'AgentHub 已打开',
+        body: `${status.url} · 本地多 Agent 工作台`,
+      }).show()
+    }
+    return status
+  }
+
+  const getAgentHubDesktopStatus = async (): Promise<UiAgentHubDesktopResponse> => {
+    const port = getAgentHubDesktopPort()
+    const url = getAgentHubDesktopUrl()
+    const running = await isAgentHubServerReady(url)
+    return {
+      action: 'status',
+      status: running ? 'running' : 'stopped',
+      url,
+      port,
+      pid: agentHubProcess?.pid,
+      startedAt: agentHubStartedAt,
+      external: running && !agentHubProcess,
+    }
+  }
+
+  const stopAgentHubDesktopServer = (): UiAgentHubDesktopResponse => {
+    const port = getAgentHubDesktopPort()
+    const url = getAgentHubDesktopUrl()
+    if (agentHubProcess && !agentHubProcess.killed) agentHubProcess.kill()
+    agentHubProcess = null
+    agentHubStartedAt = undefined
+    return { action: 'stop', status: 'stopped', url, port }
+  }
 
   const broadcastRuntimeEvent = (payload: UiRuntimeEvent): void => {
     for (const window of windows) {
@@ -568,6 +693,12 @@ async function startDesktopApp(options: UiOptions): Promise<void> {
     const pid = await spawnDetachedDesktopShell(projectPath)
     return { canceled: false, projectPath, pid }
   })
+  ipcMain.handle('pepa:agenthub', async (_event, payload: unknown) => {
+    const action = isAgentHubPayload(payload) ? payload.action : 'open'
+    if (action === 'status') return getAgentHubDesktopStatus()
+    if (action === 'stop') return stopAgentHubDesktopServer()
+    return openAgentHubDesktopWindow()
+  })
 
   const createWindow = async (show = true): Promise<InstanceType<ElectronModule['BrowserWindow']>> => {
     const window = new BrowserWindow({
@@ -617,6 +748,9 @@ async function startDesktopApp(options: UiOptions): Promise<void> {
   })
   app.on('window-all-closed', () => {
     if (process.platform !== 'darwin') app.quit()
+  })
+  app.on('before-quit', () => {
+    if (agentHubProcess && !agentHubProcess.killed) agentHubProcess.kill()
   })
 }
 
@@ -2044,6 +2178,30 @@ async function openPathInFileManager(targetPath: string): Promise<void> {
   })
 }
 
+async function isAgentHubServerReady(url: string): Promise<boolean> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 1_500)
+  try {
+    const response = await fetch(`${url}/api/state`, { signal: controller.signal })
+    if (!response.ok) return false
+    const text = await response.text()
+    return text.includes('"contacts"') && text.includes('"conversations"')
+  } catch {
+    return false
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+async function waitForAgentHubServer(url: string, timeoutMs: number): Promise<void> {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    if (await isAgentHubServerReady(url)) return
+    await new Promise((resolveWait) => setTimeout(resolveWait, 250))
+  }
+  throw new Error(`AgentHub desktop server did not become ready: ${url}`)
+}
+
 function getDesktopLaunchCommand(args: string[]): { command: string; args: string[] } | null {
   const mainPath = fileURLToPath(import.meta.url)
   if (isElectronMainProcess()) {
@@ -2324,6 +2482,12 @@ function isOpenProjectPayload(value: unknown): value is { mode: 'open' | 'new' }
   if (typeof value !== 'object' || value === null) return false
   const mode = (value as { mode?: unknown }).mode
   return mode === 'open' || mode === 'new'
+}
+
+function isAgentHubPayload(value: unknown): value is { action: 'open' | 'status' | 'stop' } {
+  if (typeof value !== 'object' || value === null) return false
+  const action = (value as { action?: unknown }).action
+  return action === 'open' || action === 'status' || action === 'stop'
 }
 
 main().catch((error) => {

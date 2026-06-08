@@ -31,6 +31,7 @@ contextBridge.exposeInMainWorld('pepaDesktop', {
   knowledgeAction: (payload) => ipcRenderer.invoke('pepa:knowledge-action', payload),
   setMode: (mode) => ipcRenderer.invoke('pepa:set-mode', { mode }),
   setThinking: (thinkingMode) => ipcRenderer.invoke('pepa:set-thinking', { thinkingMode }),
+  agentHub: (payload) => ipcRenderer.invoke('pepa:agenthub', payload || { action: 'open' }),
   openProject: (mode) => ipcRenderer.invoke('pepa:open-project', { mode }),
   openProjectWindow: (mode) => ipcRenderer.invoke('pepa:open-project-window', { mode }),
   onRuntimeEvent: (listener) => {

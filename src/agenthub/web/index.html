@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AgentHub 多 Agent 协作平台</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <main class="shell">
+      <aside class="sidebar">
+        <div class="brand">
+          <div class="brand-mark">AH</div>
+          <div>
+            <h1>AgentHub</h1>
+            <p>IM-first multi-agent workspace</p>
+          </div>
+        </div>
+        <div class="toolbar">
+          <button id="newGroup">群聊</button>
+          <button id="newSingle">单聊</button>
+        </div>
+        <section class="quick-panel">
+          <div class="section-title">新建对话</div>
+          <input id="newConversationTitle" type="text" placeholder="对话标题" />
+          <select id="newConversationMode" aria-label="conversation mode">
+            <option value="group">群聊模式</option>
+            <option value="single">单聊模式</option>
+          </select>
+          <div id="agentPicker" class="agent-picker"></div>
+          <button id="createConversation" class="primary" type="button">创建对话</button>
+        </section>
+        <section class="quick-panel">
+          <div class="section-title">自建 Agent</div>
+          <input id="customAgentName" type="text" placeholder="Agent 名称" />
+          <textarea id="customAgentPrompt" rows="3" placeholder="System Prompt"></textarea>
+          <input id="customAgentTools" type="text" placeholder="工具集：read_project, edit_code" />
+          <input id="customAgentTags" type="text" placeholder="能力标签：design, qa" />
+          <button id="createAgent" type="button">添加 Agent</button>
+        </section>
+        <label class="search">
+          <span>搜索</span>
+          <input id="searchInput" type="search" placeholder="会话、消息、Agent" />
+        </label>
+        <section>
+          <div class="section-title">会话</div>
+          <div id="conversationList" class="conversation-list"></div>
+        </section>
+        <section>
+          <div class="section-title">Agent 联系人</div>
+          <div id="contactList" class="contact-list"></div>
+        </section>
+      </aside>
+
+      <section class="workspace">
+        <header class="chat-header">
+          <div>
+            <h2 id="conversationTitle">AgentHub 群聊 Demo</h2>
+            <p id="conversationMeta">Orchestrator · Claude Code · Codex · OpenCode</p>
+          </div>
+          <div class="header-actions">
+            <button id="pinConversation">置顶</button>
+            <button id="archiveConversation">归档</button>
+            <button id="deployConversation">部署</button>
+          </div>
+        </header>
+
+        <section class="context-strip">
+          <span>长期上下文</span>
+          <div id="pinnedMessages" class="pinned-messages"></div>
+        </section>
+
+        <section class="mobile-approval-dock">
+          <div class="section-title">移动审批</div>
+          <div id="approvalQueue" class="approval-queue"></div>
+        </section>
+
+        <section class="parallel-dock">
+          <div class="section-title">并行会话窗口</div>
+          <div id="parallelWindows" class="parallel-windows"></div>
+        </section>
+
+        <section id="messageList" class="message-list" aria-live="polite"></section>
+
+        <footer class="composer">
+          <div id="mentionBar" class="mention-bar"></div>
+          <textarea id="composerInput" rows="3" placeholder="@Codex 做一个 Diff 卡片，并让 @OpenCode 生成部署状态"></textarea>
+          <div class="composer-actions">
+            <button id="quoteLast">引用上一条</button>
+            <button id="sendMessage" class="primary">发送</button>
+          </div>
+        </footer>
+      </section>
+
+      <aside class="inspector">
+        <div class="section-title">产物预览</div>
+        <div id="artifactInspector" class="artifact-inspector empty">点击聊天流中的产物卡片进行预览</div>
+      </aside>
+    </main>
+
+    <script src="./app.js"></script>
+  </body>
+</html>

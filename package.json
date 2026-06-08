@@ -3,8 +3,12 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "main": "dist-electron/pepa-ui.js",
   "scripts": {
     "build": "tsc",
+    "desktop:build": "node scripts/build-electron.mjs",
+    "package:win": "npm run build && npm run desktop:build && electron-builder --win nsis --x64 --config.win.signAndEditExecutable=false",
+    "package:dir": "npm run build && npm run desktop:build && electron-builder --dir --x64",
     "cli": "node --experimental-strip-types src/cli.ts",
     "dict": "node --experimental-strip-types src/command-dictionary.ts",
     "demo:auth": "node --experimental-strip-types src/demo-auth-cli.ts",
@@ -14,6 +18,14 @@
     "tui": "node --experimental-strip-types src/tui-entry.ts",
     "pico": "node --experimental-strip-types src/pepapico.ts",
     "pepacoo": "node --experimental-strip-types src/pepacoo.ts",
+    "agenthub:demo": "node --experimental-strip-types src/agenthub-demo.ts",
+    "agenthub:web": "node --experimental-strip-types src/agenthub-web.ts",
+    "agenthub:verify": "npm run build && npm run test:agenthub && npm run test:agenthub:web && npm run test:agenthub:desktop && npm run test:agenthub:docs && npm run test:agenthub:release && npm run agenthub:demo && node --check src/agenthub/web/app.js",
+    "test:agenthub": "node --experimental-strip-types src/test-agenthub.ts",
+    "test:agenthub:web": "node --experimental-strip-types src/test-agenthub-web.ts",
+    "test:agenthub:desktop": "node --experimental-strip-types src/test-agenthub-desktop.ts",
+    "test:agenthub:docs": "node --experimental-strip-types src/test-agenthub-docs.ts",
+    "test:agenthub:release": "node --experimental-strip-types src/test-agenthub-release.ts",
     "test:provider": "node --experimental-strip-types src/test-provider.ts",
     "example:explore": "node --experimental-strip-types examples/project-explorer.ts"
   },
@@ -33,6 +45,40 @@
     "@types/node": "^25.6.0",
     "@types/react": "^19.2.14",
     "electron": "^41.5.0",
+    "electron-builder": "^26.8.1",
+    "esbuild": "^0.28.0",
     "typescript": "^6.0.3"
+  },
+  "build": {
+    "appId": "local.pepapico.bytecp",
+    "productName": "Pepa Code Shell",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist-electron/**/*",
+      "package.json",
+      "node_modules/officeparser/**/*"
+    ],
+    "asar": true,
+    "win": {
+      "signAndEditExecutable": false,
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Pepa Code Shell"
+    }
   }
 }

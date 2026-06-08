@@ -297,6 +297,9 @@ export type {
   ToolInputSchema,
 } from './os/index.ts'
 
+// ---- AgentHub 产品层 ----
+export * from './agenthub/index.ts'
+
 // ============================================================
 //  ByteOS — 顶层门面（Facade）
 // ============================================================

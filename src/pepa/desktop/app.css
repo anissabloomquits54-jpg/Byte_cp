@@ -102,6 +102,11 @@ button { cursor: pointer; }
   background: transparent;
 }
 .menu-button { padding: 0 9px; }
+.menu-button.agenthub-button {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 36%, transparent);
+  background: var(--accent-soft);
+}
 .menu-button:hover, .menu-button.active, .icon-button:hover, .ghost-button:hover, .turn-action:hover, .context-menu button:hover, .menu-popover button:hover, .settings-tabs button:hover, .account-row button:hover {
   border-color: var(--line);
   background: var(--surface-2);
@@ -1562,6 +1567,333 @@ textarea { display: block; width: 100%; max-height: 180px; min-height: 54px; res
 
 .tree-zoom-content > .graph-branch.root {
   transform: translateX(-50%);
+}
+
+.simple-hero { display: none; }
+.interface-switch { white-space: nowrap; }
+
+:root[data-interface="simple"] {
+  color-scheme: dark;
+  --bg: #151718;
+  --chrome: #1b1e20;
+  --surface: #202326;
+  --surface-2: #2a2d30;
+  --surface-3: #33373b;
+  --ink: #f2f4f5;
+  --muted: #a0a6aa;
+  --line: #2f3438;
+  --line-strong: #3b4146;
+  --accent: #f26a2e;
+  --accent-soft: rgba(242, 106, 46, 0.16);
+  --accent-ink: #fff;
+  --terminal: #151718;
+  --terminal-2: #202326;
+  --terminal-line: #34393e;
+  --terminal-text: #f2f4f5;
+  --terminal-muted: #9ca4aa;
+  --shadow: none;
+}
+
+:root[data-interface="simple"] .desktop-frame {
+  grid-template-rows: 42px minmax(0, 1fr);
+}
+
+:root[data-interface="simple"] .app-menubar {
+  grid-template-columns: minmax(230px, auto) minmax(220px, 360px) auto;
+  border-bottom-color: transparent;
+  background: #1b1e20;
+}
+
+:root[data-interface="simple"] .window-brand {
+  min-width: auto;
+  color: var(--muted);
+  font-weight: 680;
+}
+
+:root[data-interface="simple"] .brand-dot {
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid var(--line-strong);
+}
+
+:root[data-interface="simple"] .menu-button,
+:root[data-interface="simple"] .icon-button,
+:root[data-interface="simple"] .ghost-button,
+:root[data-interface="simple"] .segmented button {
+  border-radius: 9px;
+  color: var(--muted);
+}
+
+:root[data-interface="simple"] .interface-switch[aria-pressed="true"] {
+  color: var(--accent);
+  border-color: rgba(242, 106, 46, 0.4);
+  background: var(--accent-soft);
+}
+
+:root[data-interface="simple"] .global-search {
+  border-color: transparent;
+  background: #232629;
+}
+
+:root[data-interface="simple"] .app-shell {
+  grid-template-columns: 360px minmax(0, 1fr);
+  padding: 0;
+  background: #151718;
+}
+
+:root[data-interface="simple"] #sidebarResizer,
+:root[data-interface="simple"] #composerResizer,
+:root[data-interface="simple"] .account-card,
+:root[data-interface="simple"] .permission-section,
+:root[data-interface="simple"] .worktree-view-toggle,
+:root[data-interface="simple"] .worktree-detail,
+:root[data-interface="simple"] .conversation-toolbar,
+:root[data-interface="simple"] .composer-toolbar .runtime-context,
+:root[data-interface="simple"] .composer-toolbar #thinkingSegment {
+  display: none;
+}
+
+:root[data-interface="simple"] .navigator-panel {
+  gap: 18px;
+  padding: 16px 18px;
+  border-width: 0 1px 0 0;
+  border-radius: 0;
+  background: #1c2125;
+}
+
+:root[data-interface="simple"] .navigator-section {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+:root[data-interface="simple"] .project-section {
+  gap: 8px;
+  padding-top: 18px;
+}
+
+:root[data-interface="simple"] .section-title {
+  color: #7d858b;
+  font-size: 13px;
+  font-weight: 760;
+}
+
+:root[data-interface="simple"] .project-name {
+  color: var(--terminal-text);
+  font-size: 16px;
+}
+
+:root[data-interface="simple"] .project-path {
+  color: #7d858b;
+}
+
+:root[data-interface="simple"] .runtime-pills {
+  align-items: flex-start;
+  flex-direction: column;
+}
+
+:root[data-interface="simple"] .status-pill {
+  border: 0;
+  padding: 0;
+  color: var(--muted);
+  background: transparent;
+}
+
+:root[data-interface="simple"] .session-section {
+  order: 3;
+  margin-top: auto;
+  padding-bottom: 10px;
+}
+
+:root[data-interface="simple"] .session-controls,
+:root[data-interface="simple"] .session-actions {
+  display: none;
+}
+
+:root[data-interface="simple"] .worktree-list {
+  gap: 4px;
+}
+
+:root[data-interface="simple"] .worktree-row,
+:root[data-interface="simple"] .mate-card,
+:root[data-interface="simple"] .kg-card {
+  min-height: 34px;
+  border-color: transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+}
+
+:root[data-interface="simple"] .worktree-row:hover,
+:root[data-interface="simple"] .worktree-row.focused,
+:root[data-interface="simple"] .worktree-row.selected {
+  color: var(--terminal-text);
+  background: #23282c;
+}
+
+:root[data-interface="simple"] .workspace {
+  position: relative;
+  grid-template-rows: minmax(110px, 1fr) auto minmax(210px, 0.9fr);
+  place-items: center stretch;
+  padding: 0 48px;
+  background: #151718;
+}
+
+:root[data-interface="simple"] .simple-hero {
+  display: grid;
+  align-self: end;
+  justify-self: center;
+  width: min(880px, 100%);
+  padding-bottom: 28px;
+  text-align: center;
+}
+
+:root[data-interface="simple"] .simple-hero h1 {
+  margin: 0;
+  color: var(--terminal-text);
+  font-size: 30px;
+  font-weight: 760;
+  letter-spacing: 0;
+}
+
+:root[data-interface="simple"] .conversation-card {
+  align-self: stretch;
+  width: min(980px, 100%);
+  min-height: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+:root[data-interface="simple"] .conversation {
+  padding: 0 0 18px;
+  background: transparent;
+}
+
+:root[data-interface="simple"] .conversation:has(.empty-state) {
+  display: none;
+}
+
+:root[data-interface="simple"] .turn {
+  border-color: #2b3034;
+  background: #202326;
+}
+
+:root[data-interface="simple"] .composer-card {
+  align-self: start;
+  width: min(880px, 100%);
+  justify-self: center;
+  gap: 0;
+  overflow: hidden;
+  padding: 0;
+  border: 1px solid #303438;
+  border-radius: 20px;
+  background: #2b2d30;
+  box-shadow: 0 18px 54px rgba(0, 0, 0, 0.18);
+}
+
+:root[data-interface="simple"] .composer-toolbar {
+  order: 3;
+  min-height: 0;
+  padding: 0 12px 12px;
+  justify-content: flex-start;
+}
+
+:root[data-interface="simple"] .segmented {
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+}
+
+:root[data-interface="simple"] .segmented button {
+  min-width: 58px;
+  min-height: 28px;
+  border: 0;
+  background: transparent;
+}
+
+:root[data-interface="simple"] .segmented button.active {
+  color: var(--terminal-text);
+  background: #3a3d40;
+}
+
+:root[data-interface="simple"] .input-wrap {
+  padding: 4px 10px 0;
+}
+
+:root[data-interface="simple"] textarea {
+  min-height: 64px;
+  max-height: 180px;
+  border: 0;
+  color: var(--terminal-text);
+  background: transparent;
+  box-shadow: none;
+}
+
+:root[data-interface="simple"] textarea::placeholder {
+  color: #858b90;
+}
+
+:root[data-interface="simple"] .attachment-panel {
+  margin: 0 12px 10px;
+  border-color: #3a3f44;
+  background: #25282b;
+}
+
+:root[data-interface="simple"] .composer-footer {
+  min-height: 48px;
+  padding: 0 10px 10px 12px;
+}
+
+:root[data-interface="simple"] #addAttachment {
+  font-size: 24px;
+}
+
+:root[data-interface="simple"] .input-meta {
+  color: var(--accent);
+  font-weight: 720;
+}
+
+:root[data-interface="simple"] .send-button {
+  min-width: 36px;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 999px;
+  color: transparent;
+  background: #a9abad;
+}
+
+:root[data-interface="simple"] .send-button::before {
+  content: '↑';
+  color: #202326;
+  font-size: 21px;
+  font-weight: 850;
+}
+
+:root[data-interface="simple"] .send-button.stop::before {
+  content: '■';
+  color: #fff;
+  font-size: 13px;
+}
+
+@media (max-width: 860px) {
+  :root[data-interface="simple"] .app-shell {
+    grid-template-columns: 1fr;
+  }
+
+  :root[data-interface="simple"] .navigator-panel {
+    display: none;
+  }
+
+  :root[data-interface="simple"] .workspace {
+    padding: 0 18px;
+  }
+
+  :root[data-interface="simple"] .simple-hero h1 {
+    font-size: 24px;
+  }
 }
 
 .pan-zoom-hint {

@@ -1,5 +1,45 @@
 # PepaPico
 
+## AgentHub Demo 快速入口
+
+本仓库已经叠加了 `AgentHub` 产品层，用于覆盖《AgentHub - 多 Agent 协作平台》课题要求。AgentHub 是一个 IM-first 多 Agent 协作工作台，支持单聊、群聊、`@` 指定 Agent、Orchestrator 自动分派、自建 Agent、内联代码/Diff/图片/网页/文档/PPT/部署产物，以及聊天内预览、编辑、引用选中片段和源码包下载。
+
+部署闭环提供真实本地接口：`/agenthub-preview`、`/api/static-site.zip`、`/api/container-recipe.Dockerfile`、`/api/source-package.zip`。仓库同时提供 GitHub Actions 验收工作流 `.github/workflows/agenthub-verify.yml`，推送到 GitHub 后会自动运行 `npm run agenthub:verify`。
+
+桌面端 `Pepa Code Shell` 顶部也提供 `AgentHub` 入口，可启动/复用本地 AgentHub server、打开独立桌面窗口并发送系统通知，用于覆盖桌面端的本地文件访问、Agent 进程管理和通知演示。
+
+快速运行：
+
+```powershell
+npm install
+npm run agenthub:verify
+npm run agenthub:web
+```
+
+打开：
+
+```text
+http://127.0.0.1:4317
+```
+
+如果 4317 被占用：
+
+```powershell
+npm run agenthub:web -- 4318
+```
+
+关键交付文档：
+
+- `docs/agenthub-requirements-coverage.md`：Word 需求逐项覆盖矩阵。
+- `docs/agenthub-product-design.md`：产品设计文档。
+- `docs/agenthub-technical-design.md`：技术架构文档。
+- `docs/agenthub-ai-collaboration-record.md`：AI 协作开发记录。
+- `docs/agenthub-ai-collaboration-spec.md`：AI 协作 Spec / Skill / Rules。
+- `docs/agenthub-demo-script.md`：3-10 分钟 Demo 视频脚本。
+- `docs/agenthub-submission-overview.md`：提交总览和外部交付清单。
+- `docs/agenthub-feishu-copy.md`：可直接搬到飞书的提交整合稿。
+- `docs/agenthub-final-audit.md`：最终审计报告，逐项标注仓库内已证明和外部待提交内容。
+
 PepaPico 是一个把多模型 Provider、Agent OS、项目工作树、协作 root-service，以及桌面 / CLI / TUI 交互层压在同一套 TypeScript 代码里的实验性项目托管系统。
 
 它不是单纯的聊天壳，也不是只有 UI 的 demo。这个仓库里真正有分量的部分，在于后端如何把“模型调用”“Agent 自主循环”“项目权限边界”“工作区状态持久化”“协作 server 视图”拼成一个可运行的 runtime。

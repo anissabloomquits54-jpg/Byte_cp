@@ -49,6 +49,7 @@
   }
 
   const LAYOUT_STORAGE_KEY = 'pepa-desktop-layout-v1'
+  const INTERFACE_STORAGE_KEY = 'pepa-desktop-interface-v1'
 
   let appearanceSaveTimer = 0
   let statusMessageTimer = 0
@@ -82,6 +83,7 @@
     liveOutput: '',
     optimisticRunTurnId: null,
     worktreeView: 'explorer',
+    interfaceMode: hydrateInterfaceMode(),
     collapsedNodes: {},
     expandedThinkingBlocks: {},
     hoveredNodeId: null,
@@ -111,6 +113,8 @@
 
   const elements = {
     runtimeStatus: document.getElementById('runtimeStatus'),
+    toggleInterface: document.getElementById('toggleInterface'),
+    simpleHeroTitle: document.getElementById('simpleHeroTitle'),
     modelStatus: document.getElementById('modelStatus'),
     nodeStatus: document.getElementById('nodeStatus'),
     sessionNodeLabel: document.getElementById('sessionNodeLabel'),
@@ -302,6 +306,7 @@
     saveProject: document.getElementById('saveProject'),
     saveProjectAs: document.getElementById('saveProjectAs'),
     openCollaboration: document.getElementById('openCollaboration'),
+    openAgentHub: document.getElementById('openAgentHub'),
     refreshState: document.getElementById('refreshState'),
     toggleTheme: document.getElementById('toggleTheme'),
     openAppearance: document.getElementById('openAppearance'),
@@ -374,8 +379,10 @@
     bindElementEvent(elements.saveProject, 'click', saveProjectState)
     bindElementEvent(elements.saveProjectAs, 'click', saveProjectStateAs)
     bindElementEvent(elements.openCollaboration, 'click', joinExternalProject)
+    bindElementEvent(elements.openAgentHub, 'click', openAgentHubWorkspace)
     bindElementEvent(elements.refreshState, 'click', refreshState)
     bindElementEvent(elements.toggleTheme, 'click', toggleTheme)
+    bindElementEvent(elements.toggleInterface, 'click', toggleInterfaceMode)
     bindElementEvent(elements.openAppearance, 'click', () => { void openSettings('appearance') })
     bindElementEvent(elements.focusComposer, 'click', () => elements.promptInput?.focus())
     bindElementEvent(elements.jumpBottom, 'click', () => scrollToBottom(true))
@@ -532,6 +539,7 @@
   }
 
   function renderAll() {
+    renderInterfaceMode()
     renderChrome()
     renderSegments()
     renderWorktree()
@@ -549,6 +557,7 @@
     const shell = state.shell || {}
     const attachmentCount = Array.isArray(snapshot.pendingAttachmentNames) ? snapshot.pendingAttachmentNames.length : Number(snapshot.pendingAttachments || 0)
     elements.projectName.textContent = snapshot.projectName || 'Pepa'
+    if (elements.simpleHeroTitle) elements.simpleHeroTitle.textContent = `我们该在 ${snapshot.projectName || 'Pepa'} 中做什么？`
     elements.projectPath.textContent = snapshot.projectPath || '-'
     elements.projectPath.title = snapshot.projectPath || ''
     elements.projectPath.classList.toggle('openable-path', !!snapshot.projectPath)
@@ -574,6 +583,33 @@
     }
     renderRuntimeContext(snapshot)
     renderAccountCard()
+  }
+
+  function hydrateInterfaceMode() {
+    try {
+      return localStorage.getItem(INTERFACE_STORAGE_KEY) === 'simple' ? 'simple' : 'studio'
+    } catch {
+      return 'studio'
+    }
+  }
+
+  function renderInterfaceMode() {
+    document.documentElement.dataset.interface = state.interfaceMode
+    if (elements.toggleInterface) {
+      elements.toggleInterface.textContent = state.interfaceMode === 'simple' ? '完整界面' : '简洁界面'
+      elements.toggleInterface.setAttribute('aria-pressed', state.interfaceMode === 'simple' ? 'true' : 'false')
+    }
+  }
+
+  function toggleInterfaceMode() {
+    state.interfaceMode = state.interfaceMode === 'simple' ? 'studio' : 'simple'
+    try {
+      localStorage.setItem(INTERFACE_STORAGE_KEY, state.interfaceMode)
+    } catch {}
+    renderInterfaceMode()
+    renderTurns()
+    resizeInput()
+    elements.promptInput?.focus()
   }
 
   function renderRuntimeContext(snapshot) {
@@ -2791,6 +2827,22 @@
       if (payload?.canceled) return
       const pidLabel = payload?.pid ? ` · pid ${payload.pid}` : ''
       showStatusMessage(`已在新 Pepa Shell 打开 ${payload?.projectPath || '项目'}${pidLabel}`)
+    } catch (error) {
+      pushClientError(error)
+    }
+  }
+
+  async function openAgentHubWorkspace() {
+    hideMenus()
+    if (typeof desktop.agentHub !== 'function') {
+      showStatusMessage('当前桌面桥没有提供 AgentHub 启动能力', true)
+      return
+    }
+    try {
+      const result = await desktop.agentHub({ action: 'open' })
+      const pidLabel = result?.pid ? ` · pid ${result.pid}` : ''
+      const externalLabel = result?.external ? ' · 已复用现有服务' : ''
+      showStatusMessage(`AgentHub 已打开：${result?.url || '本地工作台'}${pidLabel}${externalLabel}`)
     } catch (error) {
       pushClientError(error)
     }

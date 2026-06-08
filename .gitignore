@@ -1,2 +1,5 @@
 node_modules/
 .copilot-token
+.agenthub/
+dist-electron/
+release/
