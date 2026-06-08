@@ -26,6 +26,7 @@ function main(): void {
     EXPECTED_GITHUB_URL,
     'npm run agenthub:verify',
     'npm run desktop:build',
+    'npm run agenthub:release-pack',
     'git push origin main',
     'AgentHub Verify',
     '不要提交 `.pepapico/*`',

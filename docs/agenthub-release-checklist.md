@@ -14,6 +14,7 @@ https://github.com/awu826474-prog/Byte_cp
 npm install
 npm run agenthub:verify
 npm run desktop:build
+npm run agenthub:release-pack
 ```
 
 `npm run agenthub:verify` 会覆盖核心编排、Web API、Diff 应用、移动审批、桌面入口、文档、发布清单和 Demo 产物。`npm run desktop:build` 用于确认 Electron 桌面端入口可以被打包。

@@ -83,7 +83,7 @@ function main(): void {
   }
 
   const recovery = read('docs/agenthub-github-recovery.md')
-  for (const term of ['git log -1 --oneline', 'agenthub-main-latest.bundle', 'agenthub-commits-latest.patch', 'agenthub-source-package-latest.zip', 'git format-patch 8d0382b..HEAD', 'git bundle verify', 'Invoke-WebRequest']) {
+  for (const term of ['git log -1 --oneline', 'agenthub-main-latest.bundle', 'agenthub-commits-latest.patch', 'agenthub-source-package-latest.zip', 'npm run agenthub:release-pack', 'git format-patch 8d0382b..HEAD', 'git bundle verify', 'Invoke-WebRequest']) {
     assert.ok(recovery.includes(term), `GitHub recovery guide missing term: ${term}`)
   }
   for (const staleTerm of ['agenthub-main-1fec9d4.bundle', 'agenthub-commit-1fec9d4.patch', 'git format-patch --root']) {
@@ -103,6 +103,7 @@ function main(): void {
   assert.ok(webServer.includes("addDir(resolve(rootDir, 'src/pepa/desktop'))"), 'source zip should include desktop shell files')
   assert.ok(webServer.includes("entry.name.startsWith('agenthub-')"), 'source zip should collect all agenthub docs')
   assert.ok(webServer.includes("addFile(resolve(rootDir, 'src/test-agenthub-docs.ts'))"), 'source zip should include docs test script')
+  assert.ok(webServer.includes("addFile(resolve(rootDir, 'scripts/prepare-agenthub-release.mjs'))"), 'source zip should include release package script')
 
   const workflow = read('.github/workflows/agenthub-verify.yml')
   assert.ok(workflow.includes('npm run agenthub:verify'), 'GitHub Actions workflow should run the AgentHub verification command')

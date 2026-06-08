@@ -86,6 +86,12 @@ git push origin main
 如果这些文件不存在，或者本地又追加了新的提交，先在项目根目录重新生成 latest 补救包：
 
 ```powershell
+npm run agenthub:release-pack
+```
+
+如果需要手动执行等价命令，可以使用：
+
+```powershell
 New-Item -ItemType Directory -Force .agenthub | Out-Null
 git format-patch 8d0382b..HEAD --stdout | Set-Content -Encoding UTF8 .agenthub\agenthub-commits-latest.patch
 git bundle create .agenthub\agenthub-main-latest.bundle HEAD main

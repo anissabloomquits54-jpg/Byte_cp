@@ -444,6 +444,7 @@ function collectSourcePackageFiles(): Array<{ name: string; data: Buffer }> {
   addFile(resolve(rootDir, 'src/test-agenthub-docs.ts'))
   addFile(resolve(rootDir, 'src/test-agenthub-release.ts'))
   addFile(resolve(rootDir, 'scripts/build-electron.mjs'))
+  addFile(resolve(rootDir, 'scripts/prepare-agenthub-release.mjs'))
   addDir(resolve(rootDir, 'src/agenthub'))
   addDir(resolve(rootDir, 'src/pepa/desktop'))
   for (const entry of readdirSync(resolve(rootDir, 'docs'), { withFileTypes: true })) {
