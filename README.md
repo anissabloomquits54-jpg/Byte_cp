@@ -39,6 +39,7 @@ npm run agenthub:web -- 4318
 - `docs/agenthub-submission-overview.md`：提交总览和外部交付清单。
 - `docs/agenthub-feishu-copy.md`：可直接搬到飞书的提交整合稿。
 - `docs/agenthub-final-audit.md`：最终审计报告，逐项标注仓库内已证明和外部待提交内容。
+- `docs/agenthub-github-recovery.md`：GitHub 账号或远端受阻时的恢复发布指南。
 
 PepaPico 是一个把多模型 Provider、Agent OS、项目工作树、协作 root-service，以及桌面 / CLI / TUI 交互层压在同一套 TypeScript 代码里的实验性项目托管系统。
 

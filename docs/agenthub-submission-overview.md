@@ -75,6 +75,7 @@ http://127.0.0.1:4317/api/container-recipe.Dockerfile
 | `docs/agenthub-feishu-copy.md` | 可直接搬到飞书的提交整合稿 |
 | `docs/agenthub-final-audit.md` | 最终审计报告，逐项列出已证明和外部待提交内容 |
 | `docs/agenthub-release-checklist.md` | 发布前命令、提交范围、GitHub Actions 和飞书/视频检查清单 |
+| `docs/agenthub-github-recovery.md` | GitHub 账号或远端受阻时的恢复发布指南 |
 
 ## 核心代码入口
 

@@ -44,6 +44,8 @@ npm run agenthub:verify
 
 通过后，将仓库地址填入提交表单和飞书文档。
 
+如果 `git push origin main` 被账号状态或远端权限阻止，先按 `docs/agenthub-github-recovery.md` 选择恢复账号、换远端仓库、bundle 迁移或 patch 应用路径，再回到本清单继续确认 Actions。
+
 ## 飞书与视频
 
 1. 将 `docs/agenthub-feishu-copy.md` 作为飞书整合稿基础。

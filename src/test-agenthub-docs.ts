@@ -15,6 +15,7 @@ const requiredDocs = [
   'docs/agenthub-feishu-copy.md',
   'docs/agenthub-final-audit.md',
   'docs/agenthub-release-checklist.md',
+  'docs/agenthub-github-recovery.md',
 ]
 
 const requiredCoverageTerms = [
@@ -72,7 +73,7 @@ function main(): void {
   }
 
   const overview = read('docs/agenthub-submission-overview.md')
-  for (const command of ['npm run agenthub:verify', 'npm run test:agenthub:desktop', 'npm run test:agenthub:release', 'npm run agenthub:web', '/api/apply-diff', '/api/source-package.zip', '/api/static-site.zip', '/api/container-recipe.Dockerfile', '.github/workflows/agenthub-verify.yml']) {
+  for (const command of ['npm run agenthub:verify', 'npm run test:agenthub:desktop', 'npm run test:agenthub:release', 'npm run agenthub:web', '/api/apply-diff', '/api/source-package.zip', '/api/static-site.zip', '/api/container-recipe.Dockerfile', '.github/workflows/agenthub-verify.yml', 'docs/agenthub-github-recovery.md']) {
     assert.ok(overview.includes(command), `submission overview missing command/link: ${command}`)
   }
 
@@ -82,7 +83,7 @@ function main(): void {
   }
 
   const readme = read('README.md')
-  for (const term of ['AgentHub Demo 快速入口', 'npm run agenthub:verify', 'docs/agenthub-requirements-coverage.md', 'docs/agenthub-final-audit.md']) {
+  for (const term of ['AgentHub Demo 快速入口', 'npm run agenthub:verify', 'docs/agenthub-requirements-coverage.md', 'docs/agenthub-final-audit.md', 'docs/agenthub-github-recovery.md']) {
     assert.ok(readme.includes(term), `README missing AgentHub entry term: ${term}`)
   }
 
