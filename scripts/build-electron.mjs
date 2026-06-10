@@ -28,3 +28,4 @@ await build({
 
 await cp(resolve(root, 'src/pepa/desktop'), resolve(outDir, 'pepa/desktop'), { recursive: true })
 await cp(resolve(root, 'src/assets'), resolve(outDir, 'assets'), { recursive: true })
+await cp(resolve(root, 'src/agenthub/web'), resolve(outDir, 'agenthub/web'), { recursive: true })

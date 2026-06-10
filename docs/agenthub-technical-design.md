@@ -123,3 +123,8 @@ AgentHub 默认使用 scripted adapter 保证比赛现场 Demo 稳定性；同�
 `npm run test:agenthub:web` starts an isolated local AgentHub Web server with `AGENTHUB_STATE_PATH`, then verifies the HTML, CSS, API, custom Agent creation, group chat dispatch, apply-diff API, deployment trigger, deploy preview route, source zip download, and the required artifact types. This gives the Web deliverable a repeatable check in addition to the pure orchestrator/store acceptance test.
 
 GitHub Actions 使用 `.github/workflows/agenthub-verify.yml` 在仓库 push、PR 和手动触发时运行 `npm ci` 与 `npm run agenthub:verify`，保证提交到 GitHub 后仍能复现本地验收结果。
+## Android 移动端 APK
+
+AgentHub 现在提供 Android release APK：`deliverables/AgentHub-Mobile-release.apk`。移动端工程位于 `mobile/android-agenthub`，构建命令为 `npm run mobile:android:apk`。客户端采用云同步模型：公网同步服务地址通过 `AGENTHUB_SYNC_URL` 在 APK 构建时内置，用户打开 App 后不需要填写模拟器地址或电脑局域网 IP，只需要联网并登录同一账号即可同步。实际跨地域使用前，需要先部署 AgentHub Web/API 到公网 HTTPS 地址，并用该地址重新构建 APK；未设置时构建脚本使用示例占位地址。
+
+移动端现在采用“原生首页 + Web 聊天详情”的结构。原生层提供账号登录/同步页，用户输入账号后调用 `/api/mobile/login`，后端从 `.pepapico/authorization.json` 和 `.pepapico/workspace.json` 同步电脑端用户资料、项目名、授权信息、Agent 联系人与会话摘要。登录后首页参考微信聊天主界面，用多行会话方框展示多条 Agent 对话，右上角 `+` 可新建 Agent 群聊或单聊；点击会话后加载同一套 AgentHub 响应式 Web 工作台，并通过 `?conversation=<id>` 定位到所选会话。因此移动端覆盖 IM 聊天、Agent picker、artifact inspector、移动审批队列、Diff 应用确认、部署确认和发布包下载。Android WebView 遇到源码 zip、静态站点 zip、Dockerfile recipe 等下载时会调起系统浏览器处理，避免移动端下载无响应。自动化证据为 `src/test-agenthub-mobile.ts` 与 `src/test-agenthub-web.ts`，并已纳入 `npm run agenthub:verify`。

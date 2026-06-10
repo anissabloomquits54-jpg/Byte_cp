@@ -63,6 +63,7 @@
     mate: null,
     server: null,
     settings: null,
+    runtimeError: null,
     busy: false,
     stopRequested: false,
     selectedTurnId: null,
@@ -307,6 +308,7 @@
     saveProjectAs: document.getElementById('saveProjectAs'),
     openCollaboration: document.getElementById('openCollaboration'),
     openAgentHub: document.getElementById('openAgentHub'),
+    showMobileSync: document.getElementById('showMobileSync'),
     refreshState: document.getElementById('refreshState'),
     toggleTheme: document.getElementById('toggleTheme'),
     openAppearance: document.getElementById('openAppearance'),
@@ -326,6 +328,9 @@
     syncAppearanceStateFromSettings()
     renderAll()
     renderSettings()
+    if (bootstrap.runtimeError) {
+      showStatusMessage(`Runtime startup failed: ${bootstrap.runtimeError}`, true)
+    }
     elements.promptInput.focus()
   }
 
@@ -380,6 +385,7 @@
     bindElementEvent(elements.saveProjectAs, 'click', saveProjectStateAs)
     bindElementEvent(elements.openCollaboration, 'click', joinExternalProject)
     bindElementEvent(elements.openAgentHub, 'click', openAgentHubWorkspace)
+    bindElementEvent(elements.showMobileSync, 'click', showMobileSyncAddress)
     bindElementEvent(elements.refreshState, 'click', refreshState)
     bindElementEvent(elements.toggleTheme, 'click', toggleTheme)
     bindElementEvent(elements.toggleInterface, 'click', toggleInterfaceMode)
@@ -529,6 +535,7 @@
     state.sessions = payload.sessions || null
     state.mate = payload.mate || null
     state.server = payload.server || null
+    state.runtimeError = payload.runtimeError || null
     state.busy = Boolean(payload.busy)
     if (payload.settings) {
       state.settings = payload.settings
@@ -561,12 +568,15 @@
     elements.projectPath.textContent = snapshot.projectPath || '-'
     elements.projectPath.title = snapshot.projectPath || ''
     elements.projectPath.classList.toggle('openable-path', !!snapshot.projectPath)
-    elements.runtimeStatus.textContent = state.busy ? 'running' : shell.chatMode || 'ready'
+    elements.runtimeStatus.textContent = state.runtimeError ? 'setup needed' : state.busy ? 'running' : shell.chatMode || 'ready'
     elements.modelStatus.textContent = snapshot.modelName || shell.modelId || 'model'
     elements.nodeStatus.textContent = snapshot.focusedNodeName || snapshot.focusedNodeId || 'node'
     if (state.busy) {
       elements.inputMeta.textContent = state.stopRequested ? 'Stopping' : 'Running'
       elements.inputMeta.style.color = ''
+    } else if (state.runtimeError) {
+      elements.inputMeta.textContent = 'Runtime needs provider/model configuration'
+      elements.inputMeta.style.color = '#bd2f2f'
     } else if (state.statusMessage) {
       elements.inputMeta.textContent = state.statusMessage
       elements.inputMeta.style.color = state.statusError ? '#bd2f2f' : ''
@@ -2604,12 +2614,13 @@
 
   function updateBusyState() {
     const archivedSession = state.sessions?.activeStatus === 'archived'
-    elements.sendButton.disabled = state.busy ? state.stopRequested : archivedSession
+    const runtimeUnavailable = Boolean(state.runtimeError)
+    elements.sendButton.disabled = runtimeUnavailable || (state.busy ? state.stopRequested : archivedSession)
     elements.sendButton.textContent = state.busy ? (state.stopRequested ? 'Stopping' : 'Stop') : 'Send'
     elements.sendButton.classList.toggle('stop', state.busy)
-    elements.promptInput.disabled = false
-    elements.addAttachment.disabled = state.busy
-    elements.clearAttachments.disabled = state.busy || !getAttachmentItems().length
+    elements.promptInput.disabled = runtimeUnavailable
+    elements.addAttachment.disabled = runtimeUnavailable || state.busy
+    elements.clearAttachments.disabled = runtimeUnavailable || state.busy || !getAttachmentItems().length
   }
 
   function handleSendButtonClick() {
@@ -2713,6 +2724,7 @@
       const payload = await desktop.state()
       applyServerState(payload)
       renderAll()
+      if (payload.runtimeError) showStatusMessage(`Runtime startup failed: ${payload.runtimeError}`, true)
     } catch (error) {
       pushClientError(error)
     }
@@ -2810,6 +2822,7 @@
       syncAppearanceStateFromSettings()
       renderAll()
       renderSettings()
+      if (payload.runtimeError) showStatusMessage(`Runtime startup failed: ${payload.runtimeError}`, true)
       showStatusMessage(mode === 'new' ? '已切换到本地项目' : '已打开本地项目')
     } catch (error) {
       pushClientError(error)
@@ -2846,6 +2859,129 @@
     } catch (error) {
       pushClientError(error)
     }
+  }
+
+  async function showMobileSyncAddress() {
+    hideMenus()
+    if (typeof desktop.mobileSync !== 'function') {
+      showStatusMessage('当前桌面桥没有提供手机同步地址能力', true)
+      return
+    }
+    try {
+      const result = await desktop.mobileSync()
+      const recommendedUrl = result?.recommendedUrl || result?.localUrl || ''
+      const addressLines = Array.isArray(result?.addresses) && result.addresses.length
+        ? result.addresses.map((entry) => `${entry.url} (${entry.interfaceName})`)
+        : [result?.localUrl || '未发现局域网地址']
+      showMobileSyncAddressModal(recommendedUrl, addressLines)
+      showStatusMessage(result?.message || `手机同步地址：${recommendedUrl}`)
+    } catch (error) {
+      pushClientError(error)
+    }
+  }
+
+  async function copyMobileSyncCode() {
+    if (typeof desktop.mobileSyncCode !== 'function') {
+      showStatusMessage('当前桌面桥没有提供离线同步码能力', true)
+      return
+    }
+    try {
+      const result = await desktop.mobileSyncCode()
+      await copyText(result?.code || '')
+      showStatusMessage(result?.message || '离线同步码已复制')
+    } catch (error) {
+      pushClientError(error)
+    }
+  }
+
+  function showMobileSyncAddressModal(recommendedUrl, addressLines) {
+    document.getElementById('mobileSyncAddressModal')?.remove()
+    const backdrop = document.createElement('div')
+    backdrop.id = 'mobileSyncAddressModal'
+    backdrop.className = 'modal-backdrop mobile-sync-backdrop'
+    const panel = document.createElement('section')
+    panel.className = 'mobile-sync-panel'
+    panel.setAttribute('role', 'dialog')
+    panel.setAttribute('aria-modal', 'true')
+    panel.setAttribute('aria-label', '手机同步地址')
+
+    const header = document.createElement('header')
+    header.className = 'mobile-sync-header'
+    const title = document.createElement('div')
+    title.className = 'mobile-sync-title'
+    title.textContent = '手机同步地址'
+    const close = document.createElement('button')
+    close.type = 'button'
+    close.className = 'icon-button'
+    close.setAttribute('aria-label', 'Close')
+    close.textContent = '×'
+    close.addEventListener('click', () => backdrop.remove())
+    header.append(title, close)
+
+    const hint = document.createElement('p')
+    hint.className = 'mobile-sync-hint'
+    hint.textContent = '手机端手动输入下面这个地址；推荐地址已复制到电脑剪贴板。'
+
+    const inputRow = document.createElement('div')
+    inputRow.className = 'mobile-sync-copy-row'
+    const input = document.createElement('input')
+    input.type = 'text'
+    input.readOnly = true
+    input.value = recommendedUrl
+    const copy = document.createElement('button')
+    copy.type = 'button'
+    copy.className = 'send-button small'
+    copy.textContent = '复制'
+    copy.addEventListener('click', async () => {
+      await copyText(recommendedUrl)
+      showStatusMessage(`已复制：${recommendedUrl}`)
+      input.select()
+    })
+    inputRow.append(input, copy)
+
+    const offlineRow = document.createElement('div')
+    offlineRow.className = 'mobile-sync-copy-row'
+    const offlineHint = document.createElement('input')
+    offlineHint.type = 'text'
+    offlineHint.readOnly = true
+    offlineHint.value = 'WiFi blocked? Copy an offline sync code and import it on Android.'
+    const offlineCopy = document.createElement('button')
+    offlineCopy.type = 'button'
+    offlineCopy.className = 'send-button small'
+    offlineCopy.textContent = '同步码'
+    offlineCopy.addEventListener('click', copyMobileSyncCode)
+    offlineRow.append(offlineHint, offlineCopy)
+
+    const listTitle = document.createElement('div')
+    listTitle.className = 'mobile-sync-list-title'
+    listTitle.textContent = '候选地址'
+    const list = document.createElement('div')
+    list.className = 'mobile-sync-address-list'
+    addressLines.forEach((line) => {
+      const row = document.createElement('button')
+      row.type = 'button'
+      row.className = 'mobile-sync-address-row'
+      row.textContent = line
+      row.addEventListener('click', async () => {
+        const url = String(line).split(/\s+\(/)[0]
+        await copyText(url)
+        showStatusMessage(`已复制：${url}`)
+      })
+      list.append(row)
+    })
+
+    const footer = document.createElement('p')
+    footer.className = 'mobile-sync-hint'
+    footer.textContent = '如果手机仍连不上，确认手机和电脑在同一 WiFi，并允许 Windows 防火墙中的专用网络通信。'
+
+    panel.append(header, hint, inputRow, offlineRow, listTitle, list, footer)
+    backdrop.append(panel)
+    backdrop.addEventListener('click', (event) => {
+      if (event.target === backdrop) backdrop.remove()
+    })
+    document.body.append(backdrop)
+    input.focus()
+    input.select()
   }
 
   async function saveProjectState() {
@@ -4406,6 +4542,11 @@
         syncAppearanceStateFromSettings()
       }
       if (!quietSuccess) showSettingsMessage(`${kind}.json saved`)
+      if (kind === 'providers' || kind === 'models') {
+        const payload = await desktop.state()
+        applyServerState(payload)
+        if (payload.runtimeError) showSettingsMessage(`Runtime startup failed: ${payload.runtimeError}`, true)
+      }
       renderSettings()
       renderAll()
     } catch (error) {

@@ -98,7 +98,7 @@ GitHub Actions 工作流 `.github/workflows/agenthub-verify.yml` 会在 push、P
 | --- | --- | --- |
 | Web 端 | 已证明 | `npm run agenthub:web` 提供完整 IM 工作台 |
 | 桌面端 | 已证明 | Pepa Code Shell / Electron / 本地文件访问 / 进程窗口管理基础；`AgentHub` 菜单入口可启动本地 AgentHub server、打开桌面窗口并发送系统通知，`npm run test:agenthub:desktop` |
-| 移动端 | 已证明 | 响应式 CSS breakpoint `@media (max-width: 760px)`、移动审批队列 `approvalQueue`、Diff/部署批准按钮与 Web smoke |
+| 移动端 | 已证明 | Android 原生登录/同步页、微信式会话首页、右上角 `+` 新建聊天、`/api/mobile/login` 与 `/api/mobile/home` 同步接口、响应式聊天详情和 Web smoke |
 
 ## 评分维度审计
 
@@ -128,3 +128,13 @@ GitHub Actions 工作流 `.github/workflows/agenthub-verify.yml` 会在 push、P
 5. 将 `docs/agenthub-feishu-copy.md` 和相关文档复制到飞书。
 6. 将仓库推送到 GitHub，并确认 `AgentHub Verify` workflow 通过。
 7. 按 `docs/agenthub-demo-script.md` 录制并上传 Demo 视频。
+## 移动端 APK 审计补充
+
+| 要求 | 结论 | 证明 |
+| --- | --- | --- |
+| Android 安装包 | 已证明 | `deliverables/AgentHub-Mobile-release.apk`，包名 `local.pepapico.agenthub.mobile`，release 签名可验证。 |
+| 移动端功能 | 已证明 | APK 提供账号登录页，输入账号后同步电脑端用户信息；首页参考微信聊天主界面，用多行会话方框展示多条 Agent 对话，右上角 `+` 可新建群聊/单聊；点进会话后加载完整工作台，覆盖聊天、Agent 选择、artifact inspector、移动审批、Diff 应用、部署确认和发布包下载；文件下载从 WebView 调起系统浏览器处理。 |
+| 异地联网同步 | 代码已支持；发布需配置公网服务 | 用户侧不需要填写模拟器地址或电脑局域网 IP；APK 通过 `AGENTHUB_SYNC_URL` 内置公网同步服务地址，手机端和电脑端联网并登录同一账号后通过 `/api/mobile/login`、`/api/mobile/home` 同步。实际跨地域使用前，需要先部署 AgentHub Web/API 到公网 HTTPS 地址并用该地址重新构建 APK。 |
+| 自动化验收 | 已证明 | `npm run test:agenthub:mobile` 已纳入 `npm run agenthub:verify`。 |
+
+移动端 APK 重新生成命令：`npm run mobile:android:apk`。

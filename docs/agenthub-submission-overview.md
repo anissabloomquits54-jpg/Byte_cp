@@ -1,5 +1,17 @@
 # AgentHub 提交总览
 
+## 2026-06-10 移动端同步补充
+
+本次最终交付版 Android APK 已补齐离线同步码方案，用于绕过公共 Wi-Fi、手机热点、Windows 防火墙和 AP 隔离造成的局域网互通失败问题。桌面端在 `手机同步地址` 弹窗中提供 `同步码` 按钮，复制 `AGENTHUB_SYNC_V1:...` 快照；手机端在登录页 `Import Sync Code` 或主页 `Import` 中导入后，可直接查看电脑端同步时刻的会话列表、消息内容和 artifact 数量。
+
+已保存移动端同步成功截图：
+
+```text
+deliverables/agenthub-doc-assets/agenthub-mobile-sync-success.jpg
+```
+
+限制说明：离线同步码是快照同步，不是实时推送。电脑端后续新增消息后，需要重新生成并导入新的同步码；若要实现微信式实时同步，需要部署公网 HTTPS AgentHub 同步服务，并通过 `AGENTHUB_SYNC_URL` 重新构建 APK。
+
 ## 一句话说明
 
 AgentHub 是叠加在 PepaPico/ByteOS 底座上的 IM-first 多 Agent 协作平台 Demo。用户可以像使用飞书/微信一样创建单聊或群聊，选择 Claude Code、Codex、OpenCode 或自建 Agent，通过 `@` 或 Orchestrator 自动分派任务，并在聊天流中查看代码、Diff、网页预览、部署状态和源码包等内联产物。
@@ -113,3 +125,38 @@ AgentHub 会把消息和上下文 JSON 写入命令 stdin，并读取 stdout。s
 1. 将产品设计文档、技术文档、AI 协作记录整理到飞书文档。
 2. 将当前仓库发布到 GitHub：`https://github.com/awu826474-prog/Byte_cp`，确认 `AgentHub Verify` workflow 通过，并在提交表单中填写 Demo 仓库地址。
 3. 按 `docs/agenthub-demo-script.md` 录制 3-10 分钟 Demo 视频。
+## Android 移动端 APK
+
+本地已生成 Android 安装包：
+
+```text
+deliverables/AgentHub-Mobile-release.apk
+```
+
+重新构建命令：
+
+```powershell
+npm run mobile:android:apk
+```
+
+移动端验收命令已纳入一键验收：
+
+```powershell
+npm run test:agenthub:mobile
+npm run agenthub:verify
+```
+
+使用说明：用户打开 App 后直接输入电脑端同一账号或邮箱，点击“同步并进入”；首页会以类似微信聊天主界面的方式展示多条 Agent 会话，右上角 `+` 可新建群聊或单聊。用户不需要填写模拟器地址或电脑局域网 IP；正式 APK 通过 `AGENTHUB_SYNC_URL` 内置公网同步服务地址，联网并登录同一账号即可同步。实际跨地域使用前，需要先部署 AgentHub Web/API 到公网 HTTPS 地址，并用该地址重新构建 APK。源码 zip、静态站点 zip、Dockerfile recipe 等发布文件下载会从 WebView 调起系统浏览器处理。
+
+公网同步版 APK 构建示例：
+
+```powershell
+$env:AGENTHUB_SYNC_URL='https://your-agenthub-domain.example/'
+npm run mobile:android:apk
+```
+
+移动端详细操作说明见：
+
+```text
+docs/agenthub-mobile-app-guide.md
+```

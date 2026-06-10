@@ -11,6 +11,31 @@ interface StateResponse {
   messages: Array<{ conversationId: string; role: string; artifacts: Array<{ id?: string; type: string; title: string; content?: string }> }>
 }
 
+interface MobileHomeResponse {
+  profile: {
+    accountId: string
+    displayName: string
+    projectName: string
+    desktopSynced: boolean
+  }
+  conversations: Array<{
+    id: string
+    title: string
+    lastMessage: string
+    agentNames: string[]
+    pendingApprovals: number
+  }>
+  contacts: Array<{ id: string; name: string }>
+  syncedAt: string
+}
+
+interface MobilePingResponse {
+  ok: boolean
+  service: string
+  name: string
+  syncedAt: string
+}
+
 const port = 4399 + Math.floor(Math.random() * 100)
 const baseUrl = `http://127.0.0.1:${port}`
 const statePath = resolve(`.agenthub/test-web-state-${port}.json`)
@@ -53,6 +78,7 @@ async function main(): Promise<void> {
   const app = await text('/app.js')
   assert.ok(app.includes("actionButton('回复'"), 'web app should expose a reply action')
   assert.ok(app.includes('replyToMessageId'), 'web app should submit reply target ids')
+  assert.ok(app.includes('URLSearchParams'), 'web app should accept a conversation id selected by the native mobile shell')
   assert.ok(app.includes('saveArtifactVersion'), 'web app should save local artifact versions')
   assert.ok(app.includes('renderArtifactHistory'), 'web app should render artifact version history')
   assert.ok(app.includes('collectApprovalItems'), 'web app should derive mobile approval items')
@@ -64,6 +90,23 @@ async function main(): Promise<void> {
 
   const initial = await json<StateResponse>('/api/state')
   assert.ok(initial.contacts.length >= 3, 'seed state should include built-in Agent contacts')
+
+  const mobilePing = await json<MobilePingResponse>('/api/mobile/ping')
+  assert.equal(mobilePing.service, 'agenthub', 'mobile ping should identify the LAN AgentHub sync service')
+  assert.ok(mobilePing.syncedAt, 'mobile ping should include a timestamp')
+
+  const mobileLogin = await json<MobileHomeResponse>('/api/mobile/login', {
+    account: 'mobile-smoke@example.com',
+  })
+  assert.equal(mobileLogin.profile.accountId, 'mobile-smoke@example.com', 'mobile login should return a synced profile for the entered account')
+  assert.ok(mobileLogin.profile.projectName, 'mobile login should include desktop/workspace project information')
+  assert.ok(mobileLogin.contacts.length >= 3, 'mobile login should include Agent contacts')
+  assert.ok(mobileLogin.conversations.length >= 1, 'mobile login should include WeChat-style conversation summaries')
+  assert.ok(mobileLogin.conversations[0].lastMessage, 'mobile conversation summaries should include the latest message preview')
+
+  const mobileHome = await json<MobileHomeResponse>('/api/mobile/home?account=mobile-smoke%40example.com')
+  assert.equal(mobileHome.profile.accountId, 'mobile-smoke@example.com', 'mobile home sync should resolve the requested account')
+  assert.ok(mobileHome.syncedAt, 'mobile home sync should return a sync timestamp')
 
   const custom = await json<{ contact: { id: string; name: string }; state: StateResponse }>('/api/agents', {
     name: 'Verifier Agent',
@@ -136,8 +179,11 @@ async function main(): Promise<void> {
   assert.ok(packageText.includes('src/pepa-ui.ts'), 'source package should include the desktop launcher')
   assert.ok(packageText.includes('src/pepa/desktop/index.html'), 'source package should include the desktop shell')
   assert.ok(packageText.includes('src/test-agenthub-desktop.ts'), 'source package should include the desktop AgentHub test')
+  assert.ok(packageText.includes('src/test-agenthub-mobile.ts'), 'source package should include the mobile AgentHub test')
   assert.ok(packageText.includes('src/test-agenthub-docs.ts'), 'source package should include the docs test')
   assert.ok(packageText.includes('src/test-agenthub-release.ts'), 'source package should include the release checklist test')
+  assert.ok(packageText.includes('mobile/android-agenthub/app/src/main/AndroidManifest.xml'), 'source package should include the Android mobile app')
+  assert.ok(packageText.includes('scripts/build-agenthub-android-apk.ps1'), 'source package should include the Android APK build script')
   assert.ok(packageText.includes('docs/agenthub-technical-design.md'), 'source package should include deliverable docs')
   assert.ok(packageText.includes('docs/agenthub-ai-collaboration-spec.md'), 'source package should include the AI collaboration spec')
   assert.ok(packageText.includes('docs/agenthub-submission-overview.md'), 'source package should include the submission overview')

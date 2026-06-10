@@ -1,5 +1,38 @@
 # PepaPico
 
+## 2026-06-10 交付状态更新
+
+本次交付已补齐 AgentHub Web、Electron 桌面端、Android APK、Word 技术文档和移动端同步演示材料。移动端当前采用“公网同步预留 + 同 Wi-Fi/LAN 发现 + 离线同步码快照”三路方案：
+
+- 公网实时同步需要后续部署 HTTPS AgentHub 同步服务，并通过 `AGENTHUB_SYNC_URL` 重新构建 APK。
+- 同 Wi-Fi/LAN 同步已实现，但实际可用性受 Windows 防火墙、公共 Wi-Fi、热点/AP 隔离影响。
+- 当前最稳定的演示方式是离线同步码：电脑端点击 `手机同步地址` → `同步码`，手机端点击 `Import Sync Code` 或主页 `Import` 导入。导入后可查看同步时刻的电脑端会话和消息快照；若电脑端后续新增消息，需要重新生成并导入新的同步码。
+
+最新产物：
+
+- Android APK: `deliverables/AgentHub-Mobile-release.apk`
+- Word 技术文档: `deliverables/AgentHub-technical-design.docx`
+- 移动端同步成功截图: `deliverables/agenthub-doc-assets/agenthub-mobile-sync-success.jpg`
+
+## AgentHub 移动端 APK
+
+本仓库现在同时提供 Android 移动端客户端工程和 release APK 交付物。移动端已经从单纯 WebView 壳升级为用户友好的原生移动体验：首次进入展示账号登录/同步页，输入电脑端账号后调用 `/api/mobile/login` 同步桌面端用户信息；登录后第一屏参考微信聊天主界面，用多行会话方框展示多条 Agent 对话，右上角 `+` 可新建 Agent 群聊或单聊。点进会话后加载同一套 AgentHub 工作台，因此继续覆盖聊天、Agent 选择、移动审批队列、Diff 批准/驳回、部署确认和 artifact 预览。源码 zip、静态站点 zip 和 Dockerfile 等文件下载会从 WebView 调起系统浏览器处理，保证手机端也能拿到发布产物。用户不需要填写模拟器地址或电脑局域网 IP；正式 APK 通过构建变量 `AGENTHUB_SYNC_URL` 内置公网同步服务地址，手机端和电脑端联网并登录同一账号即可同步。没有公网服务器时，手机和电脑连同一个 Wi-Fi，电脑端启动 AgentHub 后，手机端会自动发现局域网内的 AgentHub 服务。实际跨地域使用前，需要先部署 AgentHub Web/API 到公网 HTTPS 地址，并用该地址重新构建 APK；未设置时构建脚本使用示例占位地址。
+
+```powershell
+npm run mobile:android:apk
+```
+
+公网同步版 APK 构建：
+
+```powershell
+$env:AGENTHUB_SYNC_URL='https://your-agenthub-domain.example/'
+npm run mobile:android:apk
+```
+
+APK 产物：`deliverables/AgentHub-Mobile-release.apk`。
+
+移动端操作说明：`docs/agenthub-mobile-app-guide.md`。
+
 ## AgentHub Demo 快速入口
 
 本仓库已经叠加了 `AgentHub` 产品层，用于覆盖《AgentHub - 多 Agent 协作平台》课题要求。AgentHub 是一个 IM-first 多 Agent 协作工作台，支持单聊、群聊、`@` 指定 Agent、Orchestrator 自动分派、自建 Agent、内联代码/Diff/图片/网页/文档/PPT/部署产物，以及聊天内预览、编辑、引用选中片段和源码包下载。

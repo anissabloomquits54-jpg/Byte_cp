@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto'
-import { spawn, type ChildProcess } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { networkInterfaces } from 'node:os'
+import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   applyModelProfileToProject,
@@ -33,6 +34,7 @@ import {
   type PepaPicoTerminalInputResult,
 } from './pepapico.ts'
 import { executeShellCommand } from './pepa/command-service.ts'
+import { startAgentHubWebServer, type AgentHubWebServerHandle } from './agenthub-web.ts'
 import type { PepaChatMode, PepaShellCommandResult, PepaShellState, PepaThinkingMode } from './pepa/shell-types.ts'
 import type { ChatMessage } from './provider/types.ts'
 import { getLocalRootServiceState } from './root-service/local-service.ts'
@@ -40,7 +42,7 @@ import type { PepaLocalRootServiceState } from './root-service/local-service.ts'
 import { createUserAuthConfig, UserAuthStore } from './user-auth.ts'
 import type { AuthAccountSummary, AuthUser, UserAuthConfig, UserSessionContext } from './user-auth.ts'
 import { PepacooWorkspace } from './workspace.ts'
-import type { Capability, KnowledgeGraphSnapshot, SupervisorCapability, WorkNodeAlignmentContract } from './worktree/types.ts'
+import type { Capability, KnowledgeGraphSnapshot, SupervisorCapability, WorkNodeAlignmentContract, WorkTreeState } from './worktree/types.ts'
 
 type ElectronModule = typeof import('electron')
 type UiTurnRole = 'user' | 'assistant' | 'system'
@@ -58,6 +60,7 @@ interface UiTurn {
 
 interface UiOptions {
   projectPath: string
+  projectPathExplicit: boolean
   check: boolean
   electronCheck: boolean
   rendererCheck: boolean
@@ -73,6 +76,12 @@ interface UiState {
   sessions: UiSessionState
   mate: UiMateState
   server: PepaLocalRootServiceState | null
+  runtimeError?: string | null
+}
+
+interface UiBootstrapResponse extends UiState {
+  featuredCommands: Array<{ value: string; description: string; category: string }>
+  settings: UiSettingsData
 }
 
 interface UiSubmitResponse extends UiState {
@@ -307,6 +316,29 @@ interface UiAgentHubDesktopResponse {
   external?: boolean
 }
 
+interface UiMobileSyncAddress {
+  interfaceName: string
+  address: string
+  url: string
+}
+
+interface UiMobileSyncResponse {
+  status: 'running' | 'stopped'
+  port: number
+  localUrl: string
+  recommendedUrl: string
+  addresses: UiMobileSyncAddress[]
+  copied: boolean
+  message: string
+}
+
+interface UiMobileSyncCodeResponse {
+  code: string
+  copied: boolean
+  exportedAt: string
+  message: string
+}
+
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const desktopRoot = join(__dirname, 'pepa', 'desktop')
 const DEFAULT_APPEARANCE_TEXT = `${JSON.stringify({
@@ -348,6 +380,7 @@ let desktopSessionStore: UiDesktopSessionStore | null = null
 let activeSessionId: string | null = null
 let activeNodeId: string | null = null
 let currentAgentMessages: ChatMessage[] | null = null
+let runtimeInitializationError: string | null = null
 const startedAt = new Date().toISOString()
 
 async function main(): Promise<void> {
@@ -371,8 +404,10 @@ async function startDesktopApp(options: UiOptions): Promise<void> {
   const electron: ElectronModule = await import('electron')
   const { app, BrowserWindow, Notification, ipcMain, clipboard, dialog } = electron
   const windows = new Set<InstanceType<ElectronModule['BrowserWindow']>>()
-  let agentHubProcess: ChildProcess | null = null
+  let agentHubServer: AgentHubWebServerHandle | null = null
   let agentHubStartedAt: string | undefined
+
+  writeDesktopStartupLog(`startDesktopApp argv=${process.argv.slice(2).join(' ')}`)
 
   const getAgentHubDesktopPort = (): number => {
     const parsed = Number(process.env.AGENTHUB_DESKTOP_PORT ?? process.env.AGENTHUB_PORT)
@@ -380,6 +415,14 @@ async function startDesktopApp(options: UiOptions): Promise<void> {
   }
 
   const getAgentHubDesktopUrl = (): string => `http://127.0.0.1:${getAgentHubDesktopPort()}`
+
+  const getAgentHubStaticDir = (): string => join(__dirname, 'agenthub', 'web')
+
+  const getAgentHubDataDir = (): string => {
+    const dataDir = resolve(app.getPath('userData'), 'agenthub')
+    mkdirSync(dataDir, { recursive: true })
+    return dataDir
+  }
 
   const ensureAgentHubDesktopServer = async (): Promise<UiAgentHubDesktopResponse> => {
     const port = getAgentHubDesktopPort()
@@ -390,49 +433,40 @@ async function startDesktopApp(options: UiOptions): Promise<void> {
         status: 'running',
         url,
         port,
-        pid: agentHubProcess?.pid,
+        pid: agentHubServer ? process.pid : undefined,
         startedAt: agentHubStartedAt,
-        external: !agentHubProcess,
+        external: !agentHubServer,
       }
     }
 
-    if (agentHubProcess && !agentHubProcess.killed) {
+    if (agentHubServer) {
       await waitForAgentHubServer(url, 10_000)
       return {
         action: 'open',
         status: 'running',
         url,
         port,
-        pid: agentHubProcess.pid,
+        pid: process.pid,
         startedAt: agentHubStartedAt,
       }
     }
 
-    mkdirSync(resolve(process.cwd(), '.agenthub'), { recursive: true })
     agentHubStartedAt = new Date().toISOString()
-    const nodeCommand = process.env.npm_node_execpath || process.env.NODE || 'node'
-    agentHubProcess = spawn(nodeCommand, ['--experimental-strip-types', 'src/agenthub-web.ts', String(port)], {
-      cwd: process.cwd(),
-      env: {
-        ...process.env,
-        AGENTHUB_PORT: String(port),
-        AGENTHUB_STATE_PATH: process.env.AGENTHUB_STATE_PATH ?? `.agenthub/desktop-agenthub-${port}.json`,
-      },
-      stdio: 'ignore',
-      windowsHide: true,
+    agentHubServer = await startAgentHubWebServer({
+      port,
+      host: '0.0.0.0',
+      rootDir: currentProjectPath,
+      staticDir: getAgentHubStaticDir(),
+      statePath: process.env.AGENTHUB_STATE_PATH ?? resolve(getAgentHubDataDir(), `desktop-agenthub-${port}.json`),
+      log: false,
     })
-    agentHubProcess.once('exit', () => {
-      agentHubProcess = null
-      agentHubStartedAt = undefined
-    })
-    agentHubProcess.unref()
     await waitForAgentHubServer(url, 10_000)
     return {
       action: 'open',
       status: 'running',
       url,
       port,
-      pid: agentHubProcess.pid,
+      pid: process.pid,
       startedAt: agentHubStartedAt,
     }
   }
@@ -472,17 +506,60 @@ async function startDesktopApp(options: UiOptions): Promise<void> {
       status: running ? 'running' : 'stopped',
       url,
       port,
-      pid: agentHubProcess?.pid,
+      pid: agentHubServer ? process.pid : undefined,
       startedAt: agentHubStartedAt,
-      external: running && !agentHubProcess,
+      external: running && !agentHubServer,
+    }
+  }
+
+  const getMobileSyncInfo = async (): Promise<UiMobileSyncResponse> => {
+    const status = await ensureAgentHubDesktopServer()
+    const addresses = getAgentHubLanAddresses(status.port)
+    const recommendedUrl = addresses[0]?.url ?? status.url
+    clipboard.writeText(recommendedUrl)
+    return {
+      status: status.status,
+      port: status.port,
+      localUrl: status.url,
+      recommendedUrl,
+      addresses,
+      copied: true,
+      message: addresses.length > 0
+        ? `手机同步地址已复制：${recommendedUrl}`
+        : `未找到局域网 IP，已复制本机地址：${recommendedUrl}`,
+    }
+  }
+
+  const getMobileSyncCode = async (): Promise<UiMobileSyncCodeResponse> => {
+    const status = await ensureAgentHubDesktopServer()
+    const account = authContext?.user.email || authContext?.user.displayName || 'desktop-sync'
+    const response = await fetch(`${status.url}/api/mobile/home?account=${encodeURIComponent(account)}`)
+    if (!response.ok) throw new Error(`AgentHub mobile snapshot failed: HTTP ${response.status}`)
+    const home = await response.json() as unknown
+    const exportedAt = new Date().toISOString()
+    const payload = {
+      version: 1,
+      source: 'Pepa Code Shell',
+      exportedAt,
+      home,
+    }
+    const code = `AGENTHUB_SYNC_V1:${Buffer.from(JSON.stringify(payload), 'utf-8').toString('base64')}`
+    clipboard.writeText(code)
+    return {
+      code,
+      copied: true,
+      exportedAt,
+      message: '离线同步码已复制，可以粘贴到手机端导入',
     }
   }
 
   const stopAgentHubDesktopServer = (): UiAgentHubDesktopResponse => {
     const port = getAgentHubDesktopPort()
     const url = getAgentHubDesktopUrl()
-    if (agentHubProcess && !agentHubProcess.killed) agentHubProcess.kill()
-    agentHubProcess = null
+    if (agentHubServer) {
+      agentHubServer.server.close()
+    }
+    agentHubServer = null
     agentHubStartedAt = undefined
     return { action: 'stop', status: 'stopped', url, port }
   }
@@ -496,22 +573,40 @@ async function startDesktopApp(options: UiOptions): Promise<void> {
   }
 
   app.name = 'Pepa Code Shell'
+  writeDesktopStartupLog('before app.whenReady')
   await app.whenReady()
-  await initializeRuntime(options.projectPath)
-  ipcMain.handle('pepa:bootstrap', () => ({
-    ...getUiState(),
-    featuredCommands: getDesktopCompletionSuggestions('/', 16),
-    settings: getSettingsData(),
-  }))
+  writeDesktopStartupLog(`after app.whenReady packaged=${app.isPackaged}`)
+  options.projectPath = resolveDesktopProjectPath(options, app)
+  currentProjectPath = options.projectPath
+  writeDesktopStartupLog(`desktop project=${options.projectPath}`)
+  ipcMain.handle('pepa:bootstrap', async () => {
+    if (!snapshot || !shellState) await initializeRuntimeSafely(options.projectPath)
+    return getDesktopBootstrapPayload()
+  })
   ipcMain.handle('pepa:settings', () => getSettingsData())
-  ipcMain.handle('pepa:state', () => {
-    snapshot = getPepaPicoRuntimeSnapshot()
-    shellState = shellStateFromSnapshot(snapshot, shellState?.thinkingMode ?? 'off')
-    return getUiState()
+  ipcMain.handle('pepa:state', async () => {
+    if (!snapshot || !shellState) {
+      await initializeRuntimeSafely(currentProjectPath)
+      return getUiStateOrUnavailable()
+    }
+    try {
+      snapshot = getPepaPicoRuntimeSnapshot()
+      shellState = shellStateFromSnapshot(snapshot, shellState?.thinkingMode ?? 'off')
+      runtimeInitializationError = null
+      return getUiState()
+    } catch (caught) {
+      runtimeInitializationError = getErrorMessage(caught)
+      writeDesktopStartupLog(`state refresh failed ${runtimeInitializationError}`)
+      return getUiStateOrUnavailable()
+    }
   })
   ipcMain.handle('pepa:completions', (_event, payload: unknown) => {
     const line = isLinePayload(payload) ? payload.line : ''
-    return { line, suggestions: getDesktopCompletionSuggestions(line, 14) }
+    try {
+      return { line, suggestions: getDesktopCompletionSuggestions(line, 14) }
+    } catch {
+      return { line, suggestions: [] }
+    }
   })
   ipcMain.handle('pepa:submit', async (_event, payload: unknown) => {
     if (!isSubmitPayload(payload)) throw new Error('Expected payload: { text: string, forkTurnId?: string }')
@@ -528,9 +623,14 @@ async function startDesktopApp(options: UiOptions): Promise<void> {
     await openPathInFileManager(payload.path)
     return true
   })
-  ipcMain.handle('pepa:save-config', (_event, payload: unknown) => {
+  ipcMain.handle('pepa:save-config', async (_event, payload: unknown) => {
     if (!isConfigPayload(payload)) throw new Error('Expected payload: { kind: providers|models|appearance, text: string }')
-    return saveProjectConfig(payload.kind, payload.text)
+    const settings = saveProjectConfig(payload.kind, payload.text)
+    if (payload.kind === 'providers' || payload.kind === 'models') {
+      await initializeRuntimeSafely(getSettingsProjectPath(), true)
+      return getSettingsData()
+    }
+    return settings
   })
   ipcMain.handle('pepa:preset-action', async (_event, payload: unknown) => {
     if (!isPresetActionPayload(payload)) {
@@ -587,7 +687,7 @@ async function startDesktopApp(options: UiOptions): Promise<void> {
     if (!isProjectFilesPayload(payload)) {
       throw new Error('Expected payload: { providersText: string, modelsText: string, appearanceText: string, projectThemeText?: string }')
     }
-    saveProjectFiles(getSnapshot().projectPath, payload)
+    saveProjectFiles(getSettingsProjectPath(), payload)
     return getSettingsData()
   })
   ipcMain.handle('pepa:save-project-as', async (_event, payload: unknown) => {
@@ -677,10 +777,11 @@ async function startDesktopApp(options: UiOptions): Promise<void> {
       properties: ['openDirectory', 'createDirectory'],
     })
     if (result.canceled || !result.filePaths[0]) {
-      return { canceled: true, ...getUiState(), settings: getSettingsData() }
+      return { canceled: true, ...getUiStateOrUnavailable(), settings: getSettingsData() }
     }
-    await initializeRuntime(result.filePaths[0], true)
-    return { canceled: false, ...getUiState(), settings: getSettingsData() }
+    const projectPath = resolve(result.filePaths[0])
+    await initializeRuntimeSafely(projectPath, true)
+    return { canceled: false, ...getUiStateOrUnavailable(), settings: getSettingsData(projectPath) }
   })
   ipcMain.handle('pepa:open-project-window', async (_event, payload: unknown) => {
     const mode = isOpenProjectPayload(payload) ? payload.mode : 'open'
@@ -699,6 +800,8 @@ async function startDesktopApp(options: UiOptions): Promise<void> {
     if (action === 'stop') return stopAgentHubDesktopServer()
     return openAgentHubDesktopWindow()
   })
+  ipcMain.handle('pepa:mobile-sync', () => getMobileSyncInfo())
+  ipcMain.handle('pepa:mobile-sync-code', () => getMobileSyncCode())
 
   const createWindow = async (show = true): Promise<InstanceType<ElectronModule['BrowserWindow']>> => {
     const window = new BrowserWindow({
@@ -721,14 +824,18 @@ async function startDesktopApp(options: UiOptions): Promise<void> {
     window.on('closed', () => {
       windows.delete(window)
     })
+    writeDesktopStartupLog(`createWindow loadFile=${join(desktopRoot, 'index.html')}`)
     await window.loadFile(join(desktopRoot, 'index.html'))
+    writeDesktopStartupLog('createWindow loaded')
     if (options.devtools) window.webContents.openDevTools({ mode: 'detach' })
     return window
   }
 
   if (options.electronCheck) {
-    const state = getUiState()
-    console.log(`Pepa Electron ready: project=${state.snapshot.projectName} node=${state.snapshot.focusedNodeId} model=${state.snapshot.modelName}`)
+    await initializeRuntimeSafely(options.projectPath)
+    const state = getUiStateOrUnavailable()
+    const status = state.runtimeError ? ` runtimeError=${state.runtimeError}` : ''
+    console.log(`Pepa Electron ready: project=${state.snapshot.projectName} node=${state.snapshot.focusedNodeId} model=${state.snapshot.modelName}${status}`)
     app.quit()
     return
   }
@@ -736,13 +843,18 @@ async function startDesktopApp(options: UiOptions): Promise<void> {
   if (options.rendererCheck) {
     const window = await createWindow(false)
     await waitForRendererReady(window)
-    const state = getUiState()
-    console.log(`Pepa Electron renderer ready: project=${state.snapshot.projectName} turns=${state.turns.length}`)
+    const state = getUiStateOrUnavailable()
+    const status = state.runtimeError ? ` runtimeError=${state.runtimeError}` : ''
+    console.log(`Pepa Electron renderer ready: project=${state.snapshot.projectName} turns=${state.turns.length}${status}`)
     app.quit()
     return
   }
 
   await createWindow()
+  writeDesktopStartupLog('main window created')
+  void ensureAgentHubDesktopServer()
+    .then((status) => writeDesktopStartupLog(`AgentHub sync server ready ${status.url}`))
+    .catch((caught) => writeDesktopStartupLog(`AgentHub sync server failed ${getErrorMessage(caught)}`))
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) void createWindow()
   })
@@ -750,7 +862,10 @@ async function startDesktopApp(options: UiOptions): Promise<void> {
     if (process.platform !== 'darwin') app.quit()
   })
   app.on('before-quit', () => {
-    if (agentHubProcess && !agentHubProcess.killed) agentHubProcess.kill()
+    if (agentHubServer) {
+      agentHubServer.server.close()
+      agentHubServer = null
+    }
   })
 }
 
@@ -785,9 +900,25 @@ async function waitForRendererReady(window: InstanceType<ElectronModule['Browser
   }
 }
 
+async function initializeRuntimeSafely(projectPath: string, force = false): Promise<string | null> {
+  try {
+    writeDesktopStartupLog(`before initializeRuntime project=${resolve(projectPath)}`)
+    await initializeRuntime(projectPath, force)
+    writeDesktopStartupLog('after initializeRuntime')
+    runtimeInitializationError = null
+    return null
+  } catch (caught) {
+    const message = getErrorMessage(caught)
+    runtimeInitializationError = message
+    writeDesktopStartupLog(`initializeRuntime failed ${message}`)
+    return message
+  }
+}
+
 async function initializeRuntime(projectPath: string, force = false): Promise<void> {
   const nextProjectPath = resolve(projectPath)
   if (!force && snapshot && shellState && currentProjectPath === nextProjectPath) return
+  runtimeInitializationError = null
   persistActiveSession()
   currentProjectPath = nextProjectPath
   snapshot = null
@@ -819,6 +950,10 @@ async function initializeRuntime(projectPath: string, force = false): Promise<vo
     if (opened.output.trim()) appendTurn('system', opened.output.trim(), 'startup')
     persistActiveSession()
   }
+}
+
+function getErrorMessage(caught: unknown): string {
+  return caught instanceof Error ? caught.message : String(caught)
 }
 
 async function submitInput(
@@ -1050,6 +1185,153 @@ function getUiState(): UiState {
     sessions: getSessionState(),
     mate: getMateState(),
     server: getLocalRootServiceState(currentProjectPath ?? getSnapshot().projectPath),
+    runtimeError: null,
+  }
+}
+
+function getUiStateOrUnavailable(): UiState {
+  if (snapshot && shellState) return getUiState()
+  return getRuntimeUnavailableState(runtimeInitializationError)
+}
+
+function getDesktopBootstrapPayload(): UiBootstrapResponse {
+  const state = getUiStateOrUnavailable()
+  return {
+    ...state,
+    featuredCommands: state.runtimeError ? [] : getDesktopCompletionSuggestions('/', 16),
+    settings: getSettingsData(state.snapshot.projectPath),
+  }
+}
+
+function getRuntimeUnavailableState(errorMessage: string | null): UiState {
+  const unavailableSnapshot = buildRuntimeUnavailableSnapshot(currentProjectPath, errorMessage)
+  return {
+    snapshot: unavailableSnapshot,
+    shell: {
+      host: 'electron',
+      chatMode: 'agent',
+      thinkingMode: 'off',
+      projectPath: unavailableSnapshot.projectPath,
+      focusedNodeId: unavailableSnapshot.focusedNodeId,
+    },
+    turns: errorMessage ? [{
+      id: 'runtime-unavailable',
+      role: 'system',
+      text: `Desktop window opened, but the Pepa runtime could not start.\n\n${errorMessage}\n\nOpen Settings to update providers/models, or use Open Project to choose another workspace.`,
+      createdAt: startedAt,
+      kind: 'startup-error',
+    }] : [],
+    busy: false,
+    startedAt,
+    sessions: {
+      activeNodeId: unavailableSnapshot.focusedNodeId,
+      activeSessionId: null,
+      activeStatus: null,
+      sessions: [],
+    },
+    mate: {
+      collaborationEnabled: false,
+      collaborationEndpoint: '',
+      pendingInvites: 0,
+      canManageMembers: false,
+      currentPermissionNodeId: null,
+      currentPermissionNodeLabel: '',
+      entries: [],
+    },
+    server: null,
+    runtimeError: errorMessage,
+  }
+}
+
+function buildRuntimeUnavailableSnapshot(projectPath: string, errorMessage: string | null): PepaPicoRuntimeSnapshot {
+  const resolvedProjectPath = resolve(projectPath || process.cwd())
+  const projectName = basename(resolvedProjectPath) || 'Workspace'
+  const rootNodeId = 'runtime-unavailable'
+  const now = new Date().toISOString()
+  const summary = errorMessage || 'Runtime initialization is pending.'
+  const workTreeState = {
+    version: '0.1.0',
+    id: 'runtime-unavailable',
+    projectId: 'runtime-unavailable',
+    name: projectName,
+    status: 'draft',
+    rootServer: {
+      id: 'local-desktop',
+      name: 'Local desktop',
+      mode: 'local',
+    },
+    rootNodeId,
+    nodes: {
+      [rootNodeId]: {
+        id: rootNodeId,
+        name: 'Desktop startup',
+        parentId: null,
+        childrenIds: [],
+        areaAgentId: 'local',
+        grant: {
+          workAreaIds: [],
+          capabilities: ['read'],
+        },
+        goal: summary,
+        progress: {
+          status: errorMessage ? 'blocked' : 'pending',
+          percent: 0,
+          summary,
+          blockers: errorMessage ? [errorMessage] : [],
+          updatedAt: now,
+        },
+        duties: {
+          management: true,
+          reporting: false,
+          distribution: false,
+          supervised: false,
+        },
+        supervisors: [],
+        metadata: {
+          runtimeUnavailable: true,
+        },
+        createdAt: now,
+        updatedAt: now,
+      },
+    },
+    areas: {},
+    providers: {},
+    reports: {},
+    escalations: {},
+    portalLinks: {},
+    portalMessages: {},
+    clientSessions: {},
+    pendingInterventions: {},
+    events: [],
+    createdAt: now,
+    updatedAt: now,
+  } as WorkTreeState
+
+  return {
+    projectPath: resolvedProjectPath,
+    projectName,
+    chatMode: 'agent',
+    accountId: 'local',
+    accountLabel: 'Local user',
+    accountRole: null,
+    accountAuthorized: false,
+    accountAuthorizationSource: 'runtime-unavailable',
+    accountAuthorizationReason: errorMessage,
+    allowedInterventions: ['view'],
+    modelId: null,
+    modelName: errorMessage ? 'Unavailable' : 'Starting',
+    focusedNodeModelId: null,
+    focusedNodeModelName: '',
+    focusedNodeCanSelectModel: false,
+    focusedNodeId: rootNodeId,
+    focusedNodeName: 'Desktop startup',
+    permissionNodeId: null,
+    permissionNodeLabel: '',
+    activeWorkAreaId: '',
+    pendingAttachments: 0,
+    pendingAttachmentNames: [],
+    pendingAttachmentItems: [],
+    workTreeState,
   }
 }
 
@@ -1536,22 +1818,25 @@ function cloneJson<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T
 }
 
-function getSettingsData(): UiSettingsData {
-  ensureRuntimeReady()
+function getSettingsData(projectPath = getSettingsProjectPath()): UiSettingsData {
   return {
-    providersText: readProjectConfig('providers'),
-    modelsText: readProjectConfig('models'),
-    appearanceText: readProjectConfig('appearance'),
-    projectThemeText: readProjectConfig('project-theme'),
+    providersText: readProjectConfig('providers', projectPath),
+    modelsText: readProjectConfig('models', projectPath),
+    appearanceText: readProjectConfig('appearance', projectPath),
+    projectThemeText: readProjectConfig('project-theme', projectPath),
     providerProfiles: readSettingsProviderProfiles(),
     modelProfiles: readSettingsModelProfiles(),
     account: getAccountState(),
   }
 }
 
-function readProjectConfig(kind: UiConfigKind): string {
+function getSettingsProjectPath(): string {
+  return resolve(snapshot?.projectPath ?? currentProjectPath ?? process.cwd())
+}
+
+function readProjectConfig(kind: UiConfigKind, projectPath = getSettingsProjectPath()): string {
   if (kind === 'appearance') return readGlobalAppearanceConfig()
-  const configPath = getProjectConfigPath(kind)
+  const configPath = getProjectConfigPathFor(projectPath, kind)
   return existsSync(configPath) ? readFileSync(configPath, 'utf-8') : getDefaultProjectConfig(kind)
 }
 
@@ -1561,7 +1846,7 @@ function saveProjectConfig(kind: UiConfigKind, text: string): UiSettingsData {
     writeGlobalAppearanceConfig(normalized)
     return getSettingsData()
   }
-  const configPath = getProjectConfigPath(kind)
+  const configPath = getProjectConfigPathFor(getSettingsProjectPath(), kind)
   mkdirSync(dirname(configPath), { recursive: true })
   writeFileSync(configPath, normalized, 'utf-8')
   return getSettingsData()
@@ -1672,7 +1957,7 @@ function saveProjectFiles(projectPath: string, payload: UiProjectFilesPayload): 
     mkdirSync(dirname(configPath), { recursive: true })
     writeFileSync(configPath, text, 'utf-8')
   }
-  if (resolve(projectPath) === getSnapshot().projectPath) writeGlobalAppearanceConfig(normalized.appearanceText)
+  if (snapshot && resolve(projectPath) === snapshot.projectPath) writeGlobalAppearanceConfig(normalized.appearanceText)
   return normalized
 }
 
@@ -2202,6 +2487,47 @@ async function waitForAgentHubServer(url: string, timeoutMs: number): Promise<vo
   throw new Error(`AgentHub desktop server did not become ready: ${url}`)
 }
 
+function getAgentHubLanAddresses(port: number): UiMobileSyncAddress[] {
+  const addresses: Array<UiMobileSyncAddress & { score: number }> = []
+  for (const [interfaceName, entries] of Object.entries(networkInterfaces())) {
+    for (const entry of entries ?? []) {
+      if (entry.family !== 'IPv4' || entry.internal || !isPrivateIpv4(entry.address)) continue
+      if (isLikelyVirtualNetworkInterface(interfaceName)) continue
+      addresses.push({
+        interfaceName,
+        address: entry.address,
+        url: `http://${entry.address}:${port}/`,
+        score: getNetworkInterfaceScore(interfaceName, entry.address),
+      })
+    }
+  }
+  return addresses
+    .sort((left, right) => right.score - left.score || left.address.localeCompare(right.address))
+    .map(({ score: _score, ...address }) => address)
+}
+
+function isPrivateIpv4(address: string): boolean {
+  const parts = address.split('.').map((part) => Number(part))
+  if (parts.length !== 4 || parts.some((part) => !Number.isInteger(part) || part < 0 || part > 255)) return false
+  const [a, b] = parts
+  return a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168)
+}
+
+function isLikelyVirtualNetworkInterface(name: string): boolean {
+  return /loopback|virtual|vmware|vbox|hyper-v|wsl|docker|npcap|mihomo|clash|tailscale|zerotier|vpn/i.test(name)
+}
+
+function getNetworkInterfaceScore(name: string, address: string): number {
+  const normalized = name.toLowerCase()
+  let score = 10
+  if (/wi-?fi|wlan|wireless|无线/.test(normalized)) score += 100
+  if (/ethernet|以太网/.test(normalized)) score += 40
+  if (address.startsWith('10.')) score += 8
+  if (address.startsWith('192.168.')) score += 6
+  if (address.startsWith('172.')) score += 4
+  return score
+}
+
 function getDesktopLaunchCommand(args: string[]): { command: string; args: string[] } | null {
   const mainPath = fileURLToPath(import.meta.url)
   if (isElectronMainProcess()) {
@@ -2231,12 +2557,32 @@ function withNodeOption(current: string | undefined, option: string): string {
 }
 
 function getUserArgs(): string[] {
+  const electronProcess = process as NodeJS.Process & { defaultApp?: boolean }
+  if (isElectronMainProcess() && !electronProcess.defaultApp) return process.argv.slice(1)
   return process.argv.slice(2)
+}
+
+function resolveDesktopProjectPath(options: UiOptions, app: ElectronModule['app']): string {
+  if (options.projectPathExplicit || !app.isPackaged) return resolve(options.projectPath)
+  const workspacePath = resolve(app.getPath('userData'), 'workspace')
+  mkdirSync(workspacePath, { recursive: true })
+  return workspacePath
+}
+
+function writeDesktopStartupLog(message: string): void {
+  try {
+    const base = process.env.APPDATA ? join(process.env.APPDATA, 'Pepa Code Shell') : process.cwd()
+    mkdirSync(base, { recursive: true })
+    writeFileSync(join(base, 'startup.log'), `[${new Date().toISOString()}] ${message}\n`, { flag: 'a' })
+  } catch {
+    // Startup logging must never block the desktop app.
+  }
 }
 
 function parseArgs(args: string[]): UiOptions {
   const options: UiOptions = {
     projectPath: process.cwd(),
+    projectPathExplicit: false,
     check: false,
     electronCheck: false,
     rendererCheck: false,
@@ -2247,6 +2593,7 @@ function parseArgs(args: string[]): UiOptions {
     const arg = args[index]
     if (arg === '--project' || arg === '--cwd') {
       options.projectPath = resolve(requireValue(args, ++index, arg))
+      options.projectPathExplicit = true
     } else if (arg === '--check') {
       options.check = true
     } else if (arg === '--electron-check') {
@@ -2259,6 +2606,7 @@ function parseArgs(args: string[]): UiOptions {
       continue
     } else if (!arg.startsWith('-')) {
       options.projectPath = resolve(arg)
+      options.projectPathExplicit = true
     } else {
       throw new Error(`Unknown argument: ${arg}`)
     }
@@ -2492,6 +2840,7 @@ function isAgentHubPayload(value: unknown): value is { action: 'open' | 'status'
 
 main().catch((error) => {
   const message = error instanceof Error ? error.message : String(error)
+  writeDesktopStartupLog(`fatal ${message}`)
   console.error(message)
   process.exitCode = 1
 })

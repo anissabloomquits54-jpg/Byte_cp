@@ -74,6 +74,10 @@ function bind() {
 
 async function refresh() {
   state.data = await get('/api/state')
+  const requestedConversationId = new URLSearchParams(window.location.search).get('conversation')
+  if (requestedConversationId && state.data.conversations.some((conversation) => conversation.id === requestedConversationId)) {
+    state.activeConversationId = requestedConversationId
+  }
   if (!state.activeConversationId) {
     state.activeConversationId = visibleConversations()[0]?.id || null
   }
@@ -203,6 +207,9 @@ function renderConversations() {
     `
     node.addEventListener('click', () => {
       state.activeConversationId = conversation.id
+      const nextUrl = new URL(window.location.href)
+      nextUrl.searchParams.set('conversation', conversation.id)
+      window.history.replaceState(null, '', nextUrl)
       render()
     })
     return node

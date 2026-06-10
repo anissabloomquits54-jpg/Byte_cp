@@ -26,6 +26,7 @@ function main(): void {
     EXPECTED_GITHUB_URL,
     'npm run agenthub:verify',
     'npm run desktop:build',
+    'npm run mobile:android:apk',
     'npm run agenthub:release-pack',
     'git push origin main',
     'AgentHub Verify',
@@ -38,6 +39,7 @@ function main(): void {
 
   const feishu = read('docs/agenthub-feishu-copy.md')
   assert.ok(feishu.includes(EXPECTED_GITHUB_URL), 'Feishu copy should include the GitHub Demo repository URL')
+  assert.ok(feishu.includes('AgentHub-Mobile-release.apk'), 'Feishu copy should mention the Android APK deliverable')
 
   const overview = read('docs/agenthub-submission-overview.md')
   assert.ok(overview.includes(EXPECTED_GITHUB_URL), 'submission overview should include the GitHub Demo repository URL')

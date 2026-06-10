@@ -53,3 +53,21 @@ npm run agenthub:verify
 2. 附上产品设计、技术文档、AI 协作记录、覆盖矩阵和最终审计。
 3. 按 `docs/agenthub-demo-script.md` 录制 3-10 分钟 Demo 视频。
 4. 在飞书中填写 GitHub 仓库地址、Actions 通过说明和 Demo 视频地址。
+## Android APK 发布补充
+
+发布前同时生成移动端 APK：
+
+```powershell
+$env:AGENTHUB_SYNC_URL='https://your-agenthub-domain.example/'
+npm run mobile:android:apk
+```
+
+产物：`deliverables/AgentHub-Mobile-release.apk`。
+
+移动端文件下载由 WebView 调起系统浏览器处理，覆盖源码 zip、静态站点 zip 和 Dockerfile recipe 等发布产物。
+
+移动端交互已包含账号登录/同步页、微信式会话首页、多条 Agent 对话列表和右上角 `+` 新建聊天入口；操作说明见 `docs/agenthub-mobile-app-guide.md`。
+
+用户侧不需要填写服务器地址；交付方需要先部署公网 AgentHub 同步服务，并在构建 APK 时通过 `AGENTHUB_SYNC_URL` 内置该地址。
+
+提交范围需要包含 `mobile/android-agenthub`、`scripts/build-agenthub-android-apk.ps1`、`src/test-agenthub-mobile.ts`。不要提交 Android 本地签名文件 `mobile/android-agenthub/signing/`。

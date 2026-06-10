@@ -1,0 +1,45 @@
+plugins {
+    id "com.android.application"
+}
+
+def releaseStoreFile = project.findProperty("agenthubReleaseStoreFile")
+def hasReleaseSigning = releaseStoreFile != null && releaseStoreFile.toString().trim().length() > 0
+def agenthubSyncUrl = (project.findProperty("agenthubSyncUrl") ?: "https://agenthub-sync.example.com/").toString()
+def escapedAgenthubSyncUrl = agenthubSyncUrl.replace("\\", "\\\\").replace("\"", "\\\"")
+
+android {
+    namespace "local.pepapico.agenthub.mobile"
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "local.pepapico.agenthub.mobile"
+        minSdk 23
+        targetSdk 35
+        versionCode 1
+        versionName "0.1.0"
+        buildConfigField "String", "AGENTHUB_SYNC_URL", "\"${escapedAgenthubSyncUrl}\""
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    signingConfigs {
+        release {
+            if (hasReleaseSigning) {
+                storeFile file(releaseStoreFile)
+                storePassword project.findProperty("agenthubReleaseStorePassword")
+                keyAlias project.findProperty("agenthubReleaseKeyAlias")
+                keyPassword project.findProperty("agenthubReleaseKeyPassword")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            shrinkResources false
+            signingConfig hasReleaseSigning ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+}

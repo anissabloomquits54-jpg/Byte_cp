@@ -3,3 +3,8 @@ node_modules/
 .agenthub/
 dist-electron/
 release/
+/AgentHub-Mobile-release.apk
+/deliverables/AgentHub-Mobile-debug.apk
+mobile/android-agenthub/.gradle/
+mobile/android-agenthub/app/build/
+mobile/android-agenthub/signing/

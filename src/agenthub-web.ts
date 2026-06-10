@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import { createReadStream, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
-import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { basename, extname, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
@@ -13,48 +13,101 @@ import {
   createCustomAgentAdapterFromContact,
   nowIso,
 } from './agenthub/index.ts'
-import type { AgentHubArtifact, AgentHubConversation, AgentHubMessage } from './agenthub/index.ts'
+import type { AgentHubArtifact, AgentHubConversation, AgentHubMessage, AgentHubState } from './agenthub/index.ts'
 
-const rootDir = resolve(fileURLToPath(new URL('.', import.meta.url)), '..')
-const staticDir = resolve(rootDir, 'src/agenthub/web')
-const port = Number(process.env.AGENTHUB_PORT ?? process.argv.find((arg) => /^\d+$/.test(arg)) ?? 4317)
-const statePath = resolve(process.env.AGENTHUB_STATE_PATH ?? '.agenthub/web-state.json')
-
-const adapters = createAgentHubAdaptersFromEnvironment()
-const store = new AgentHubJsonStore(statePath)
-store.replaceContacts(adapters.map((adapter) => adapter.contact))
-for (const contact of store.snapshot().contacts.filter((entry) => entry.platform === 'custom')) {
-  if (!adapters.some((adapter) => adapter.contact.id === contact.id)) {
-    adapters.push(createCustomAgentAdapterFromContact(contact))
-  }
+export interface AgentHubWebServerOptions {
+  port?: number
+  host?: string
+  rootDir?: string
+  staticDir?: string
+  statePath?: string
+  log?: boolean
 }
-store.replaceContacts(adapters.map((adapter) => adapter.contact))
-const seededConversation = store.seedIfEmpty(adapters.map((adapter) => adapter.contact))
-const orchestrator = new AgentHubOrchestrator(adapters)
 
-const server = createServer(async (req, res) => {
-  try {
-    const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`)
-    if (url.pathname.startsWith('/api/')) {
-      await handleApi(req, res, url)
-      return
+export interface AgentHubWebServerHandle {
+  server: Server
+  port: number
+  host: string
+  url: string
+  statePath: string
+  seededConversationId: string
+}
+
+let rootDir = resolve(fileURLToPath(new URL('.', import.meta.url)), '..')
+let staticDir = resolve(rootDir, 'src/agenthub/web')
+let statePath = resolve(process.env.AGENTHUB_STATE_PATH ?? '.agenthub/web-state.json')
+let adapters = createAgentHubAdaptersFromEnvironment()
+let store = new AgentHubJsonStore(statePath)
+let orchestrator = new AgentHubOrchestrator(adapters)
+
+export function startAgentHubWebServer(options: AgentHubWebServerOptions = {}): Promise<AgentHubWebServerHandle> {
+  const port = Number(options.port ?? process.env.AGENTHUB_PORT ?? process.argv.find((arg) => /^\d+$/.test(arg)) ?? 4317)
+  const host = options.host ?? process.env.AGENTHUB_HOST ?? '0.0.0.0'
+  rootDir = resolve(options.rootDir ?? fileURLToPath(new URL('..', import.meta.url)))
+  staticDir = options.staticDir ? resolve(options.staticDir) : resolve(rootDir, 'src/agenthub/web')
+  statePath = resolve(options.statePath ?? process.env.AGENTHUB_STATE_PATH ?? '.agenthub/web-state.json')
+  adapters = createAgentHubAdaptersFromEnvironment()
+  store = new AgentHubJsonStore(statePath)
+  store.replaceContacts(adapters.map((adapter) => adapter.contact))
+  for (const contact of store.snapshot().contacts.filter((entry) => entry.platform === 'custom')) {
+    if (!adapters.some((adapter) => adapter.contact.id === contact.id)) {
+      adapters.push(createCustomAgentAdapterFromContact(contact))
     }
-    if (url.pathname.startsWith('/agenthub-preview')) {
-      servePreview(res)
-      return
-    }
-    serveStatic(res, url.pathname)
-  } catch (error) {
-    sendJson(res, 500, { error: error instanceof Error ? error.message : String(error) })
   }
-})
+  store.replaceContacts(adapters.map((adapter) => adapter.contact))
+  const seededConversation = store.seedIfEmpty(adapters.map((adapter) => adapter.contact))
+  orchestrator = new AgentHubOrchestrator(adapters)
 
-server.listen(port, '127.0.0.1', () => {
-  console.log(`AgentHub Web Demo: http://127.0.0.1:${port}`)
-  console.log(`Seed conversation: ${seededConversation.id}`)
-})
+  const server = createServer(async (req, res) => {
+    try {
+      const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`)
+      if (url.pathname.startsWith('/api/')) {
+        await handleApi(req, res, url)
+        return
+      }
+      if (url.pathname.startsWith('/agenthub-preview')) {
+        servePreview(res)
+        return
+      }
+      serveStatic(res, url.pathname)
+    } catch (error) {
+      sendJson(res, 500, { error: error instanceof Error ? error.message : String(error) })
+    }
+  })
+
+  return new Promise((resolveStart, rejectStart) => {
+    server.once('error', rejectStart)
+    server.listen(port, host, () => {
+      server.off('error', rejectStart)
+      const displayHost = host === '0.0.0.0' || host === '::' ? '127.0.0.1' : host
+      const url = `http://${displayHost}:${port}`
+      if (options.log !== false) {
+        console.log(`AgentHub Web Demo: ${url}`)
+        if (displayHost !== host) console.log(`AgentHub LAN URL: http://<your-lan-ip>:${port}`)
+        console.log(`Seed conversation: ${seededConversation.id}`)
+      }
+      resolveStart({ server, port, host, url, statePath, seededConversationId: seededConversation.id })
+    })
+  })
+}
+
+const modulePath = fileURLToPath(import.meta.url)
+const isCliEntry = process.argv[1] ? resolve(process.argv[1]) === modulePath && basename(modulePath).startsWith('agenthub-web') : false
+if (isCliEntry) {
+  void startAgentHubWebServer()
+}
 
 async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
+  if (req.method === 'GET' && url.pathname === '/api/mobile/ping') {
+    sendJson(res, 200, {
+      ok: true,
+      service: 'agenthub',
+      name: 'AgentHub Mobile Sync',
+      syncedAt: nowIso(),
+    })
+    return
+  }
+
   if (req.method === 'GET' && url.pathname === '/api/source-package.zip') {
     sendZip(res, createSourcePackageZip(), 'agenthub-source.zip')
     return
@@ -72,6 +125,33 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
 
   if (req.method === 'GET' && url.pathname === '/api/state') {
     sendJson(res, 200, store.snapshot())
+    return
+  }
+
+  if (req.method === 'GET' && url.pathname === '/api/mobile/home') {
+    const account = url.searchParams.get('account') ?? ''
+    const state = store.snapshot()
+    sendJson(res, 200, {
+      profile: resolveMobileProfile(account),
+      state,
+      conversations: toMobileConversations(state),
+      contacts: state.contacts,
+      syncedAt: nowIso(),
+    })
+    return
+  }
+
+  if (req.method === 'POST' && url.pathname === '/api/mobile/login') {
+    const body = await readJson(req)
+    const account = normalizeShortText(body.account, 'mobile-demo')
+    const state = store.snapshot()
+    sendJson(res, 200, {
+      profile: resolveMobileProfile(account),
+      state,
+      conversations: toMobileConversations(state),
+      contacts: state.contacts,
+      syncedAt: nowIso(),
+    })
     return
   }
 
@@ -233,6 +313,96 @@ function normalizeAgentIds(value: unknown): string[] {
   const input = Array.isArray(value) ? value : []
   const selected = input.filter((entry): entry is string => typeof entry === 'string' && available.has(entry))
   return selected.length > 0 ? selected : adapters.slice(0, 3).map((adapter) => adapter.contact.id)
+}
+
+function resolveMobileProfile(accountInput: string): Record<string, unknown> {
+  const account = accountInput.trim()
+  const authorization = readJsonFile(resolve(rootDir, '.pepapico/authorization.json'))
+  const workspace = readJsonFile(resolve(rootDir, '.pepapico/workspace.json'))
+  const bindings = Array.isArray((authorization as { bindings?: unknown })?.bindings)
+    ? (authorization as { bindings: Array<Record<string, unknown>> }).bindings
+    : []
+  const normalized = account.toLowerCase()
+  const binding = bindings.find((entry) => {
+    return [entry.userId, entry.email, entry.accountLabel]
+      .filter((value): value is string => typeof value === 'string')
+      .some((value) => value.toLowerCase() === normalized)
+  })
+  const displayName = stringValue(binding?.accountLabel)
+    || stringValue(binding?.email)
+    || account
+    || 'AgentHub Mobile User'
+  const email = stringValue(binding?.email) || (account.includes('@') ? account : undefined)
+  const accountId = stringValue(binding?.userId) || account || 'mobile-demo'
+  const projectName = stringValue((workspace as { projectName?: unknown })?.projectName) || 'Byte_cp'
+  const projectPath = stringValue((workspace as { projectPath?: unknown })?.projectPath)
+  const allowedInterventions = Array.isArray(binding?.allowedInterventions)
+    ? binding.allowedInterventions.filter((value): value is string => typeof value === 'string')
+    : ['view', 'approve', 'user-authorize']
+  return {
+    accountId,
+    email,
+    displayName,
+    projectName,
+    projectPath,
+    permissionNodeId: stringValue(binding?.permissionNodeId) || 'root',
+    allowedInterventions,
+    desktopSynced: Boolean(binding),
+    themeColor: colorFromSeed(accountId || displayName),
+    syncedAt: nowIso(),
+  }
+}
+
+function toMobileConversations(state: AgentHubState): Array<Record<string, unknown>> {
+  return [...state.conversations]
+    .filter((conversation) => !conversation.archived)
+    .sort((left, right) => {
+      if (left.pinned !== right.pinned) return left.pinned ? -1 : 1
+      return right.updatedAt.localeCompare(left.updatedAt)
+    })
+    .map((conversation) => {
+      const messages = state.messages
+        .filter((message) => message.conversationId === conversation.id)
+        .sort((left, right) => left.createdAt.localeCompare(right.createdAt))
+      const lastMessage = messages.at(-1)
+      const contacts = state.contacts.filter((contact) => conversation.agentIds.includes(contact.id))
+      const pendingApprovals = messages
+        .flatMap((message) => message.artifacts)
+        .filter((artifact) => (artifact.actions || []).includes('apply-diff') || (artifact.actions || []).includes('deploy') || artifact.type === 'deployment')
+        .length
+      return {
+        id: conversation.id,
+        title: conversation.title,
+        mode: conversation.mode,
+        pinned: conversation.pinned,
+        updatedAt: conversation.updatedAt,
+        agentNames: contacts.map((contact) => contact.name),
+        agentAvatars: contacts.map((contact) => contact.avatar),
+        lastMessage: lastMessage?.text ?? '还没有消息，点开开始和 Agent 协作。',
+        lastSenderName: lastMessage?.senderName,
+        pendingApprovals,
+      }
+    })
+}
+
+function readJsonFile(path: string): unknown {
+  if (!existsSync(path)) return null
+  try {
+    return JSON.parse(readFileSync(path, 'utf-8')) as unknown
+  } catch {
+    return null
+  }
+}
+
+function stringValue(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim() ? value.trim() : undefined
+}
+
+function colorFromSeed(seed: string): string {
+  const palette = ['#07c160', '#2f80ed', '#7b61ff', '#f2994a', '#eb5757', '#00a6a6', '#8f6a2f']
+  let hash = 0
+  for (const char of seed) hash = ((hash << 5) - hash + char.charCodeAt(0)) | 0
+  return palette[Math.abs(hash) % palette.length]
 }
 
 function normalizeShortText(value: unknown, fallback: string): string {
@@ -427,6 +597,7 @@ function collectSourcePackageFiles(): Array<{ name: string; data: Buffer }> {
     if (!existsSync(dirPath)) return
     for (const entry of readdirSync(dirPath, { withFileTypes: true })) {
       const childPath = resolve(dirPath, entry.name)
+      if (entry.isDirectory() && ['.gradle', 'build', 'signing'].includes(entry.name)) continue
       if (entry.isDirectory()) addDir(childPath)
       else if (entry.isFile()) addFile(childPath)
     }
@@ -441,15 +612,21 @@ function collectSourcePackageFiles(): Array<{ name: string; data: Buffer }> {
   addFile(resolve(rootDir, 'src/test-agenthub.ts'))
   addFile(resolve(rootDir, 'src/test-agenthub-web.ts'))
   addFile(resolve(rootDir, 'src/test-agenthub-desktop.ts'))
+  addFile(resolve(rootDir, 'src/test-agenthub-mobile.ts'))
   addFile(resolve(rootDir, 'src/test-agenthub-docs.ts'))
   addFile(resolve(rootDir, 'src/test-agenthub-release.ts'))
   addFile(resolve(rootDir, 'scripts/build-electron.mjs'))
+  addFile(resolve(rootDir, 'scripts/build-agenthub-android-apk.ps1'))
   addFile(resolve(rootDir, 'scripts/prepare-agenthub-release.mjs'))
   addDir(resolve(rootDir, 'src/agenthub'))
   addDir(resolve(rootDir, 'src/pepa/desktop'))
-  for (const entry of readdirSync(resolve(rootDir, 'docs'), { withFileTypes: true })) {
-    if (entry.isFile() && entry.name.startsWith('agenthub-') && entry.name.endsWith('.md')) {
-      addFile(resolve(rootDir, 'docs', entry.name))
+  addDir(resolve(rootDir, 'mobile/android-agenthub'))
+  const docsDir = resolve(rootDir, 'docs')
+  if (existsSync(docsDir)) {
+    for (const entry of readdirSync(docsDir, { withFileTypes: true })) {
+      if (entry.isFile() && entry.name.startsWith('agenthub-') && entry.name.endsWith('.md')) {
+        addFile(resolve(docsDir, entry.name))
+      }
     }
   }
   return entries

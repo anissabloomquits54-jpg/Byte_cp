@@ -76,3 +76,12 @@ GitHub 仓库内已准备 `.github/workflows/agenthub-verify.yml`，发布后可
 - GitHub Demo 仓库地址：https://github.com/awu826474-prog/Byte_cp
 - 飞书产品/技术文档地址：待复制本文档和关联文档后填写。
 - Demo 视频地址：待录制后填写。
+## Android 移动端 APK
+
+- APK：`deliverables/AgentHub-Mobile-release.apk`
+- 工程：`mobile/android-agenthub`
+- 构建命令：`npm run mobile:android:apk`
+- 验收命令：`npm run test:agenthub:mobile`，并已纳入 `npm run agenthub:verify`
+- 功能：移动端提供账号登录/同步页，输入电脑端账号后同步用户信息；首页参考微信聊天主界面，用多行会话方框展示多条 Agent 对话，右上角 `+` 可新建 Agent 群聊或单聊；点进会话后加载完整响应式工作台，覆盖 IM 聊天、Agent 选择、artifact inspector、移动审批队列、Diff 应用确认、部署确认和发布包下载；源码 zip、静态站点 zip、Dockerfile recipe 等文件下载会从 WebView 调起系统浏览器处理。
+- 公网同步：正式 APK 通过 `AGENTHUB_SYNC_URL` 内置公网同步服务地址，用户侧不需要填写模拟器地址或电脑局域网 IP；实际跨地域使用前需要先部署 AgentHub Web/API 到公网 HTTPS 地址，并用该地址重新构建 APK。
+- 操作说明：`docs/agenthub-mobile-app-guide.md`

@@ -1,5 +1,13 @@
 # AgentHub 需求覆盖矩阵
 
+## 2026-06-10 移动端同步状态
+
+| 项目 | 当前实现 | 证据 | 状态 |
+| --- | --- | --- | --- |
+| 移动端离线同步码 | 桌面端生成 `AGENTHUB_SYNC_V1` 快照码，手机端导入后展示电脑端会话列表、聊天消息和 artifact 数量。 | `src/pepa-ui.ts`, `src/pepa/desktop/app.js`, `mobile/android-agenthub/app/src/main/java/local/pepapico/agenthub/mobile/MainActivity.java`, `src/test-agenthub-mobile.ts` | 已覆盖 |
+| 同步成功截图 | 已保存手机端导入后查看“新的 Agent 群聊”的成功截图。 | `deliverables/agenthub-doc-assets/agenthub-mobile-sync-success.jpg` | 已覆盖 |
+| 实时跨端同步 | 代码保留 `AGENTHUB_SYNC_URL` 公网同步入口；当前未部署免费/公网服务器，因此交付版以离线快照为稳定演示方案。 | `scripts/build-agenthub-android-apk.ps1`, `docs/agenthub-mobile-app-guide.md` | 部署待配置 |
+
 来源文档：`C:\Users\18850\Downloads\AgentHub-_多Agent协作平台设计.docx`
 
 验证命令：
@@ -39,7 +47,7 @@ npm run agenthub:web
 | 部署发布 | 聊天中部署按钮/API 触发 OpenCode，返回 deployment/file artifact；`/agenthub-preview` 提供本地预览页，`/api/static-site.zip` 提供静态站点包，`/api/container-recipe.Dockerfile` 提供容器化 recipe，`/api/source-package.zip` 提供源码包下载 | `src/agenthub-web.ts`, `src/agenthub/adapters.ts`, `src/test-agenthub-web.ts` | 已覆盖 |
 | Web 端 | `npm run agenthub:web` 提供完整 IM Demo | `src/agenthub-web.ts` | 已覆盖 |
 | 桌面端 | Pepa Code Shell Electron 端具备本地文件访问、附件、Agent runtime、进程/窗口管理基础，并提供 `AgentHub` 菜单入口，可启动/复用本地 AgentHub Web server、打开桌面窗口并发送系统通知 | `src/pepa-ui.ts`, `src/pepa/desktop/*`, `src/test-agenthub-desktop.ts`, `src/terminal-window.ts` | 已覆盖 |
-| 移动端轻量体验 | AgentHub Web 使用响应式单列布局，保留会话、聊天、产物预览；聊天上方提供移动审批队列，覆盖移动端审批确认，可对 Diff 应用和部署动作进行批准/驳回确认 | `src/agenthub/web/index.html`, `src/agenthub/web/app.js`, `src/agenthub/web/styles.css`, `src/test-agenthub-web.ts` | 已覆盖 |
+| 移动端轻量体验 | Android 端提供原生登录/同步页和参考微信的会话首页：多行方框展示多条 Agent 对话，右上角 `+` 新建群聊/单聊；点进会话后加载 AgentHub 工作台，保留聊天、产物预览、移动审批确认、Diff 应用和部署确认 | `mobile/android-agenthub/app/src/main/java/local/pepapico/agenthub/mobile/MainActivity.java`, `src/agenthub-web.ts`, `src/agenthub/web/app.js`, `src/test-agenthub-mobile.ts`, `src/test-agenthub-web.ts` | 已覆盖 |
 
 ## 评分维度覆盖
 
@@ -64,3 +72,16 @@ npm run agenthub:web
 | 提交总览 | `docs/agenthub-submission-overview.md` | 已准备，汇总运行、文档、验收和外部提交动作 |
 | 最终审计报告 | `docs/agenthub-final-audit.md` | 已准备，逐项标注仓库内已证明和外部待提交内容 |
 | 3-10 分钟 Demo 视频 | `docs/agenthub-demo-script.md` | 已准备脚本；视频录制需要外部完成 |
+## 移动端 APK 补充审计
+
+| 要求 | 当前实现 | 证据 | 状态 |
+| --- | --- | --- | --- |
+| Android 安装包 | 原生 Android 客户端，打开后直接进入登录/同步页；公网同步服务地址通过 `AGENTHUB_SYNC_URL` 在构建时内置，用户不需要填写模拟器地址或电脑局域网 IP。 | `mobile/android-agenthub`, `deliverables/AgentHub-Mobile-release.apk`, `scripts/build-agenthub-android-apk.ps1` | 已覆盖 |
+| 移动端功能覆盖 | APK 提供账号登录页，输入账号后通过 `/api/mobile/login` 同步电脑端用户资料和会话摘要；首页使用微信式会话列表和右上角 `+` 新建聊天；会话详情加载完整 AgentHub 工作台，覆盖 IM 聊天、Agent picker、artifact inspector、移动审批队列、Diff 应用确认、部署确认和发布包下载；WebView 文件下载会调起系统浏览器处理。 | `src/agenthub-web.ts`, `mobile/android-agenthub/app/src/main/java/local/pepapico/agenthub/mobile/MainActivity.java`, `src/test-agenthub:mobile` | 已覆盖 |
+| 异地联网同步 | 手机端和电脑端连接同一个 AgentHub 公网同步服务；移动端通过 `/api/mobile/login` 和 `/api/mobile/home` 同步用户资料、Agent 联系人和会话摘要，工作方式参考微信手机端/电脑端。实际跨地域使用前，需要先部署公网 HTTPS 同步服务并通过 `AGENTHUB_SYNC_URL` 内置到 APK。 | `src/agenthub-web.ts`, `mobile/android-agenthub/app/src/main/java/local/pepapico/agenthub/mobile/MainActivity.java`, `scripts/build-agenthub-android-apk.ps1` | 代码已覆盖；部署待配置 |
+| 移动端验收 | 一键验收包含 `npm run test:agenthub:mobile`；APK 构建命令为 `npm run mobile:android:apk`。 | `package.json`, `src/test-agenthub-mobile.ts` | 已覆盖 |
+
+移动端交付物：`AgentHub-Mobile-release.apk`。
+## 2026-06-10 移动端同步补充说明
+
+当前移动端交付版支持“离线同步码”作为稳定演示路径：桌面端生成 `AGENTHUB_SYNC_V1` 快照，手机端通过 Import Sync Code 导入后展示同步时刻的会话列表、聊天消息和 artifact 数量。该方式不是实时同步；同步后电脑端新增消息，需要重新生成并导入同步码。若要做到微信式实时同步，需要部署公网 HTTPS AgentHub 服务，并在 APK 构建时配置 `AGENTHUB_SYNC_URL`。
